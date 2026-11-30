@@ -13,7 +13,8 @@ export type Block =
   | { id: string; type: "heading"; level: 2 | 3; html: string }
   | { id: string; type: "quote"; html: string }
   | { id: string; type: "list"; ordered: boolean; html: string }
-  | { id: string; type: "image"; src: string; caption: string; alt: string }
+  /** brief: art direction from the AI for an empty slot ("escena | TEXTO"); never published. */
+  | { id: string; type: "image"; src: string; caption: string; alt: string; brief?: string }
   | { id: string; type: "embed"; videoId: string }
   | { id: string; type: "divider" }
   | { id: string; type: "placeholder"; placeholderId: string }

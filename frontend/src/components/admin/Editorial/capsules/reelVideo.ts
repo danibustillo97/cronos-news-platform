@@ -5,6 +5,7 @@
 // TikTok accepts both.
 
 import type { CapsuleSlide, CapsuleKind } from "./capsulePrompt";
+import { scheduleAudio, type ReelAudio } from "./reelMusic";
 
 export interface CapsuleRender {
   kind: CapsuleKind;
@@ -15,14 +16,28 @@ export interface CapsuleRender {
   slides: CapsuleSlide[];
 }
 
-export function slideImageUrl(c: CapsuleRender, index: number, version = ""): string {
+/** Anything the slide renderer draws: a capsule, or a story's reel (kind "noticia", blocks/reel.ts). */
+export type ReelRender = Omit<CapsuleRender, "kind" | "slides"> & {
+  kind: CapsuleKind | "noticia";
+  /** chart: a ::: chart source (blocks/visuals.ts) drawn as the whole slide. */
+  slides: (CapsuleSlide & { chart?: string })[];
+  sponsor?: { name: string; logo: string | null } | null;
+};
+
+/** Seconds a chart slide stays on screen: enough to read the numbers. */
+export const CHART_SECONDS = 5.5;
+
+export function slideImageUrl(c: ReelRender, index: number, version = ""): string {
   const slide = c.slides[index];
   const params = new URLSearchParams({ kind: c.kind, title: c.title, i: String(index), n: String(c.slides.length) });
   if (c.subject) params.set("subject", c.subject);
   if (c.year) params.set("year", String(c.year));
   if (c.day) params.set("day", c.day);
   if (slide?.text && (index > 0 || slide.text !== c.title)) params.set("text", slide.text);
-  if (slide?.image) params.set("image", slide.image);
+  if (slide?.image && !slide.chart) params.set("image", slide.image);
+  if (slide?.chart) params.set("chart", slide.chart);
+  if (c.sponsor?.logo) params.set("spl", c.sponsor.logo);
+  else if (c.sponsor?.name) params.set("sp", c.sponsor.name);
   if (version) params.set("v", version);
   return `/og/capsule?${params.toString()}`;
 }
@@ -32,11 +47,10 @@ export function slideSeconds(text: string): number {
   return Math.min(7, Math.max(3, Math.round((text.length / 15 + 1.2) * 10) / 10));
 }
 
-function pickMime(): { mime: string; ext: "mp4" | "webm" } {
-  const candidates: [string, "mp4" | "webm"][] = [
-    ["video/mp4;codecs=avc1.42E01F", "mp4"], ["video/mp4", "mp4"],
-    ["video/webm;codecs=vp9", "webm"], ["video/webm;codecs=vp8", "webm"], ["video/webm", "webm"],
-  ];
+function pickMime(withAudio = false): { mime: string; ext: "mp4" | "webm" } {
+  const candidates: [string, "mp4" | "webm"][] = withAudio
+    ? [["video/mp4;codecs=avc1.42E01F,mp4a.40.2", "mp4"], ["video/mp4", "mp4"], ["video/webm;codecs=vp9,opus", "webm"], ["video/webm;codecs=vp8,opus", "webm"], ["video/webm", "webm"]]
+    : [["video/mp4;codecs=avc1.42E01F", "mp4"], ["video/mp4", "mp4"], ["video/webm;codecs=vp9", "webm"], ["video/webm;codecs=vp8", "webm"], ["video/webm", "webm"]];
   for (const [mime, ext] of candidates) if (typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported(mime)) return { mime, ext };
   throw new Error("Este navegador no puede grabar video. Usa Chrome o Edge.");
 }
@@ -50,14 +64,19 @@ function loadImage(url: string): Promise<HTMLImageElement> {
   });
 }
 
-export async function renderCapsuleVideo(c: CapsuleRender, onProgress?: (p: number) => void): Promise<{ blob: Blob; ext: "mp4" | "webm" }> {
+/** Slide timings (seconds) the video and its music share. */
+export function reelDurations(c: ReelRender): number[] {
+  return c.slides.map((s, i) => (s.chart ? CHART_SECONDS : slideSeconds(i === 0 ? `${c.title} ${s.text}` : s.text)));
+}
+
+export async function renderCapsuleVideo(c: ReelRender, onProgress?: (p: number) => void, audio: ReelAudio = null): Promise<{ blob: Blob; ext: "mp4" | "webm" }> {
   const W = 1080;
   const H = 1920;
   const FPS = 30;
   const FADE = 0.5;
-  const { mime, ext } = pickMime();
+  const { mime, ext } = pickMime(!!audio);
   const images = await Promise.all(c.slides.map((_, i) => loadImage(slideImageUrl(c, i))));
-  const durations = c.slides.map((s, i) => slideSeconds(i === 0 ? `${c.title} ${s.text}` : s.text));
+  const durations = reelDurations(c);
   const total = durations.reduce((a, b) => a + b, 0);
 
   const canvas = document.createElement("canvas");
@@ -65,8 +84,13 @@ export async function renderCapsuleVideo(c: CapsuleRender, onProgress?: (p: numb
   canvas.height = H;
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Canvas no disponible");
-  const stream = canvas.captureStream(FPS);
-  const recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 8_000_000 });
+  const video = canvas.captureStream(FPS);
+  // Music: an AudioContext rendering straight into the recording (not the speakers).
+  const audioCtx = audio ? new AudioContext() : null;
+  const audioOut = audioCtx ? audioCtx.createMediaStreamDestination() : null;
+  if (audioCtx) await audioCtx.resume();
+  const stream = new MediaStream([...video.getVideoTracks(), ...(audioOut ? audioOut.stream.getAudioTracks() : [])]);
+  const recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 8_000_000, ...(audio ? { audioBitsPerSecond: 192_000 } : {}) });
   const chunks: Blob[] = [];
   recorder.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
   const done = new Promise<void>((resolve) => { recorder.onstop = () => resolve(); });
@@ -80,6 +104,7 @@ export async function renderCapsuleVideo(c: CapsuleRender, onProgress?: (p: numb
     ctx.globalAlpha = 1;
   };
 
+  if (audioCtx && audioOut) scheduleAudio(audioCtx, audioOut, audio, total, audioCtx.currentTime + 0.02);
   recorder.start(250);
   const started = performance.now();
   await new Promise<void>((resolve) => {
@@ -103,6 +128,7 @@ export async function renderCapsuleVideo(c: CapsuleRender, onProgress?: (p: numb
   recorder.stop();
   await done;
   stream.getTracks().forEach((track) => track.stop());
+  void audioCtx?.close();
   onProgress?.(1);
   return { blob: new Blob(chunks, { type: mime.split(";")[0] }), ext };
 }

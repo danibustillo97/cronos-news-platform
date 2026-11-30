@@ -5,7 +5,9 @@
 //  * No recognisable real people. A fake photo of a real player is a
 //    likeness-rights risk and Google News/Discover treat it as misleading.
 //    Players appear from behind, in silhouette or out of focus.
-//  * No crests, logos, sponsors or text (models also render text badly).
+//  * No crests, logos or sponsors. ChatGPT images carry ONE short headline
+//    (≤6 words, exact spelling given); Midjourney gets none (it misspells),
+//    only clean negative space for it.
 //  * 3:2 (1536×1024): exactly the portal's cover frame; subject centred with
 //    side room so 16:9 / 1:1 social crops still work.
 //  * The caption discloses it: "Imagen ilustrativa generada con IA".
@@ -23,6 +25,10 @@ export interface ImagePromptInput {
   /** Hint from the AI draft for a body image ([IMAGEN n] placeholder). */
   suggestion?: string;
   purpose?: "cover" | "body";
+  /** Cover art direction from the AI answer (=== PORTADA ===). */
+  coverScene?: string;
+  /** Text to print on the image; default: the headline's first clause. */
+  overlay?: string;
 }
 
 export interface ImagePrompt {
@@ -30,6 +36,8 @@ export interface ImagePrompt {
   prompt: string;
   alt: string;
   caption: string;
+  /** Words printed on the image (ChatGPT only). */
+  overlay: string;
 }
 
 type SceneId = "transfer" | "injury" | "referee" | "trophy" | "match" | "preview" | "data" | "press" | "fans" | "generic";
@@ -163,46 +171,77 @@ export function detectColors(text: string, max = 2): { es: string[]; en: string[
   return { es: hits.map((h) => h.es), en: hits.map((h) => h.en) };
 }
 
+/** "escena | TEXTO" (the AI's brief for an image slot) -> its two halves. */
+export function splitBrief(brief: string | undefined): { scene?: string; text?: string } {
+  if (!brief?.trim()) return {};
+  const [scene, text] = brief.split("|").map((part) => part.trim());
+  return { scene: scene || undefined, text: text ? text.replace(/^["«“]|["»”]$/g, "") : undefined };
+}
+
+const SMALL_WORDS = new Set(["de", "del", "la", "el", "los", "las", "y", "en", "a", "al", "por", "con", "para", "su", "sus", "un", "una"]);
+
+/** Headline -> at most 6 words for the image: the first clause, uppercase. */
+export function overlayFromTitle(title: string): string {
+  const clause = title.split(/[:;,—–(]|\s-\s/)[0].trim();
+  const words = clause.split(/\s+/).filter(Boolean);
+  let cut = words.slice(0, 6);
+  while (cut.length > 2 && SMALL_WORDS.has(fold(cut[cut.length - 1]))) cut = cut.slice(0, -1);
+  return cut.join(" ").replace(/[.!?¡¿"«»“”]/g, "").toUpperCase();
+}
+
 export function buildImagePrompt(input: ImagePromptInput, model: ImageModel): ImagePrompt {
   const body = input.blocks.filter(isTextBlock).slice(0, 4).map((b) => plainText(b.html)).join(" ");
-  // The headline decides the scene; the body only breaks ties.
-  const scene = input.suggestion ? detectScene(input.suggestion) : detectScene(input.title) !== "generic" ? detectScene(input.title) : detectScene(`${input.excerpt} ${body}`);
+  const brief = splitBrief(input.suggestion);
+  const sceneHint = brief.scene ?? input.coverScene;
+  // The AI's brief decides the scene; else the headline; the body only breaks ties.
+  const scene = sceneHint ? detectScene(sceneHint) : detectScene(input.title) !== "generic" ? detectScene(input.title) : detectScene(`${input.excerpt} ${body}`);
   const colors = detectColors(`${input.title} ${input.tags.join(" ")} ${input.excerpt}`);
   const s = SCENES[scene];
   const purpose = input.purpose ?? "cover";
   const caption = "Imagen ilustrativa generada con IA";
+  const overlay = (brief.text ?? input.overlay ?? overlayFromTitle(input.title)).toUpperCase().slice(0, 60);
+  const alt = sceneHint ? `${sceneHint.charAt(0).toUpperCase()}${sceneHint.slice(1)}`.replace(/\.$/, "").slice(0, 125) : s.alt;
 
   if (model === "midjourney") {
     const kit = colors.en.length ? `, players wearing ${colors.en.join(" versus ")} kits` : "";
-    const brief = input.suggestion ? `, ${input.suggestion}` : "";
-    const prompt = `editorial sports photojournalism, ${s.en}${kit}${brief}, shot on a full-frame camera with a 70-200mm lens, dramatic stadium lighting, shallow depth of field, high contrast, rich detail, subject centred with breathing room on both sides, players seen from behind or silhouetted, no identifiable faces --ar 3:2 --style raw --no text, letters, logos, crests, sponsors, watermark, recognizable faces`;
-    return { scene, prompt, alt: s.alt, caption };
+    const hint = sceneHint ? `, ${sceneHint}` : "";
+    const prompt = `cinematic editorial sports poster, ${s.en}${kit}${hint}, low angle, dynamic diagonal composition, rim light and volumetric haze, flying particles, bold high-contrast color grade, magazine-cover quality, shot on a full-frame camera with a 70-200mm lens, shallow depth of field, rich detail, clean dark negative space in the lower third for a headline, players seen from behind or silhouetted, no identifiable faces --ar 3:2 --style raw --stylize 250 --no text, letters, logos, crests, sponsors, watermark, recognizable faces`;
+    return { scene, prompt, alt, caption, overlay };
   }
 
   const kit = colors.es.length ? `\n- Colores de los equipos: ${colors.es.join(" contra ")} (solo los colores de la ropa, sin escudos).` : "";
-  const brief = input.suggestion ? `\n- Lo que pidió la redacción para esta imagen: ${input.suggestion}.` : "";
-  const prompt = `Genera una imagen ${purpose === "cover" ? "de portada" : "para el cuerpo"} para una noticia de fútbol de un medio digital.
+  const scenePlan = sceneHint
+    ? `- ${sceneHint.charAt(0).toUpperCase()}${sceneHint.slice(1).replace(/\.$/, "")}.\n- Si ayuda, apóyate en esta base: ${s.es}.`
+    : `- ${s.es[0].toUpperCase()}${s.es.slice(1)}.`;
+  const prompt = `Crea una imagen ${purpose === "cover" ? "de PORTADA" : "para el CUERPO"} de una noticia de fútbol de NEXUS, un medio digital que compite con ESPN y The Athletic. Tiene que frenar el scroll: nivel portada de revista deportiva, nada de imagen genérica de banco de fotos.
 
 NOTICIA: ${input.title}${input.excerpt ? `\nCONTEXTO: ${input.excerpt}` : ""}
 
 ESCENA
-- ${s.es[0].toUpperCase()}${s.es.slice(1)}.${kit}${brief}
+${scenePlan}${kit}
 
-ESTILO
-- Fotoperiodismo deportivo realista, como una foto de agencia (AP, Reuters, Getty).
-- Cámara full-frame con teleobjetivo 70-200 mm, profundidad de campo reducida, luz de estadio dramática, alto contraste y mucho detalle.
+DIRECCIÓN DE ARTE
+- Fotografía deportiva cinematográfica e hiperrealista, como una portada de ESPN o una campaña de Nike Football.
+- Ángulo bajo y composición diagonal con sensación de movimiento; contraluz, luz de borde y bruma volumétrica, partículas en el aire.
+- Gradación de color de alto contraste y dramática (negros profundos, luces cálidas); detalle nítido en el sujeto y fondo con bokeh.
+- Un solo punto focal fuerte; nada de collage ni elementos amontonados.
+
+TEXTO EN LA IMAGEN (obligatorio)
+- Escribe exactamente: «${overlay}» — en español, sin faltas, sin añadir ni cambiar palabras.
+- Tipografía sans serif condensada, extra negrita y en mayúsculas, blanca, con la palabra más importante en amarillo #FACC15.
+- En el tercio inferior izquierdo, sobre un degradado oscuro que garantice la lectura; ocupa como máximo el 30 % de la imagen y deja margen con los bordes (se recorta a 16:9 y 1:1).
+- Ningún otro texto, número, logo ni marca de agua.
 
 FORMATO
 - Horizontal 3:2, 1536×1024 píxeles.
-- Sujeto principal centrado con aire a ambos lados (se recortará también a 16:9 y 1:1 para redes).
+- Sujeto principal centrado o en el tercio derecho, con aire a ambos lados.
 
 PROHIBIDO
-- Rostros reconocibles o personas reales identificables: jugadores de espaldas, en silueta o desenfocados.
+- Rostros reconocibles o personas reales identificables: jugadores de espaldas, en silueta, en contraluz o desenfocados.
 - Escudos, logos, marcas, patrocinadores, banderas con símbolos oficiales.
-- Cualquier texto, letra, número o marca de agua.
 
 ENTREGA
 - Genera la imagen directamente, sin hacer preguntas ni ofrecer variantes antes.
 - Entrégala en 1536×1024 para descargarla con un clic.`;
-  return { scene, prompt, alt: s.alt, caption };
+  return { scene, prompt, alt, caption, overlay };
 }

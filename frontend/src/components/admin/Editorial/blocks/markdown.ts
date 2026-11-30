@@ -5,6 +5,7 @@
 
 import { unwrapAnswer, withCopyPaste } from "@/lib/chatgpt";
 import { cleanInline, newId, plainText, type Block } from "./blockModel";
+import { parseVisual, renderVisual, VISUAL_CLOSE, VISUAL_OPEN, visualKind, visualSource, visualSourceFromHtml } from "./visuals";
 
 const MEDIA_TYPES = new Set<Block["type"]>(["image", "embed", "placeholder", "divider", "raw"]);
 
@@ -20,47 +21,115 @@ export interface PromptContext {
 }
 
 export const SEO_DELIMITER = "=== SEO ===";
+export const COVER_DELIMITER = "=== PORTADA ===";
+export const REEL_DELIMITER = "=== REEL ===";
 
 /**
- * Brief for ChatGPT written the way a senior sports editor (15–20 years in a
- * digital newsroom) briefs a writer. The output format is strict so that
- * "Pegar y reemplazar" maps EVERYTHING back automatically: body blocks,
- * title, lead, SEO fields and tags.
+ * Brief for ChatGPT written the way a newsroom of veterans (20–30 years:
+ * editor-in-chief, data journalist, visual editor, social editor) briefs a
+ * writer. ONE answer brings back everything the story needs, so the editor
+ * pastes once: body + native charts + SEO + cover art direction + TikTok reel.
+ * Nothing comes back "to verify": unconfirmed facts are left out, never marked.
  */
 export function buildAiPrompt(ctx: PromptContext): string {
   const sources = ctx.sources.length
     ? ctx.sources.map((s, i) => `${i + 1}. ${s.name}${s.url ? ` — ${s.url}` : ""}`).join("\n")
     : "(sin fuente registrada: trabaja solo con los datos del texto)";
-  return withCopyPaste(`Actúa como editor jefe de deportes con 20 años en redacciones digitales de referencia (Marca, AS, ESPN, El Tiempo), especialista en SEO para Google News y Google Discover. Hoy es ${ctx.today}. El medio publica ${ctx.contentLabel} para lectores de Colombia y Latinoamérica.
+  const source = ctx.sources[0]?.name ?? "la fuente";
+  return withCopyPaste(`Eres la mesa editorial de NEXUS, un medio digital que compite con ESPN, The Athletic, Marca y El Tiempo. La mesa la forman: un editor jefe con 30 años cerrando portadas, un periodista de datos con 25 años convirtiendo estadísticas en historias, un editor visual que diseña infografías para medios de referencia y un editor de redes que hace reels virales. Hoy es ${ctx.today}. El medio publica ${ctx.contentLabel} para lectores de Colombia y Latinoamérica.
 
-TAREA
-Convierte el material de abajo en una noticia lista para publicar: precisa, original, bien posicionable y monetizable.
+MISIÓN
+Convierte el material de abajo en una pieza LISTA PARA PUBLICAR sin tocar nada: precisa, original, muy visual y posicionable en Google News y Discover. NEXUS rompe el portal de «leer y leer»: el lector entiende la noticia de un vistazo gracias a cifras, gráficos y comparativas, y el texto aporta el contexto.
 
-REGLAS DE PERIODISMO (innegociables)
-1. Cero invención. Usa solo hechos del material. Si un dato es dudoso o falta (cifra, fecha, cargo, resultado), escríbelo y añade [VERIFICAR] justo después.
-2. Originalidad total. El material puede ser la nota de otro medio: NO copies frases; nunca repitas más de 6 palabras seguidas del original. Reescribe con estructura y enfoque propios.
-3. Atribuye: «según ${ctx.sources[0]?.name ?? "la fuente"}», «confirmó el club», «informó…». Las declaraciones van textuales, entre comillas y con quién las dijo.
-4. Pirámide invertida: el primer párrafo (máximo 40 palabras) responde qué, quién, cuándo y dónde, e incluye la palabra clave.
-5. Contexto que suma valor: antecedentes, cifras y estadísticas, rachas, tabla, y cierra con «qué viene» (próximo partido, fecha, rival).
-6. Estilo: español neutro, frases de 15–20 palabras, párrafos de 2–4 frases, voz activa, cero relleno y cero clickbait.
+PERIODISMO (innegociable)
+1. Cero invención. Usa los hechos del material. Si tienes búsqueda web, confirma cifras y fechas en fuentes oficiales o medios de referencia.
+2. Si un dato no está confirmado, NO lo escribas: quítalo o atribúyelo («según ${source}»). Está PROHIBIDO dejar marcas, notas o huecos como [VERIFICAR], [CONFIRMAR], [DATO], XX o «pendiente». La respuesta debe poder publicarse tal cual.
+3. Originalidad total: nunca repitas más de 6 palabras seguidas del material. Estructura, enfoque y titular propios.
+4. Atribución clara: «confirmó el club», «informó ${source}». Declaraciones textuales entre comillas y con quién las dijo.
+5. Primer párrafo de máximo 40 palabras: qué, quién, cuándo y dónde, con la palabra clave.
+6. Aporta lo que otros no: contexto, antecedentes, rachas, comparación con temporadas o rivales, y cierra con «qué viene» (próximo partido, fecha, rival o consecuencia).
+7. Estilo: español neutro, frases de 15–20 palabras, párrafos de 2–3 frases, voz activa, cero relleno y cero clickbait.
 
-REGLAS SEO
-- Palabra clave principal: «${ctx.keyword || "elige la más buscada del tema"}» (ajústala si hay una mejor; debe ser lo que la gente busca en Google).
+VISUALES NATIVOS (el corazón de NEXUS: 4 a 6 por noticia)
+NEXUS es un medio visual: la noticia se cuenta con gráficos y el texto aporta el contexto. Se dibujan como gráficos animados en la página (no son imágenes). Ponlos entre párrafos, donde cada uno aporte, con estos formatos EXACTOS:
+
+:::clave Lo que debes saber
+Punto clave en una frase
+Otro punto clave
+:::
+
+:::marcador Nombre del partido
+Equipo local | 2
+Equipo visitante | 1
+23' | Gol de Jugador
+51' | Expulsión de Jugador
+:::
+
+:::destacado
+45 | el dato más fuerte de la noticia, explicado en una frase
+:::
+
+:::cifras Título corto
+27 | goles en 25 partidos
+1,08 | goles por partido
+:::
+
+:::comparativa Equipo A vs Equipo B
+Puntos | 45 | 42
+Goles a favor | 40 | 44
+Goles en contra | 18 | 25
+:::
+
+:::barras Título del ranking
+Nombre o equipo | 27
+Nombre o equipo | 24
+Fuente: medio u organismo
+:::
+
+:::porcentaje Título
+Posesión | 58
+Precisión de pase | 84
+:::
+
+:::racha Últimos 5 partidos
+Equipo A | G G E P G
+Equipo B | P E G G G
+:::
+
+:::tabla Título
+Pos | Equipo | PJ | Pts
+1 | Equipo | 18 | 40
+2 | Equipo | 18 | 37
+:::
+
+:::cronologia Título
+12 de marzo de 2024 | Lo que pasó
+2025 | Lo que pasó
+:::
+
+Reglas de los visuales:
+- Justo después del primer párrafo va un :::clave de 3 a 4 puntos.
+- Partido jugado: :::marcador con los goles y momentos clave. Antes de un partido: :::racha y :::comparativa.
+- Siempre que exista, un :::destacado con la cifra más potente.
+- Elige el visual que mejor cuente cada dato: ranking → barras; duelo → comparativa; proporción → porcentaje; posiciones → tabla; historia → cronologia.
+- Solo datos reales y confirmados; los números en la columna de valor (puedes añadir %, M, €). De 2 a 8 filas por visual. En :::racha usa G (ganó), E (empató), P (perdió).
+- Nada de texto dentro de los ::: fuera de las filas y una línea opcional «Fuente:».
+
+SEO
+- Palabra clave principal: «${ctx.keyword || "elige la más buscada del tema"}» (cámbiala si hay una mejor; debe ser lo que la gente busca en Google).
 - Titular de 50–65 caracteres, informativo, con la palabra clave al inicio. Sin mayúsculas sostenidas ni signos repetidos.
-- Un subtítulo (##) cada 250–350 palabras; al menos uno con la palabra clave o una variante.
-- Extensión: 600–900 palabras si el material lo permite. Sin inflar: si no hay más datos, más corto y exacto.
-- Usa variaciones naturales de la palabra clave (nombre completo, apodo del club, competición). Densidad natural, nunca forzada.
+- Un subtítulo (##) cada 200–300 palabras; al menos uno con la palabra clave o una variante.
+- Extensión: 500–800 palabras de texto (los visuales aparte). Si no hay más datos, más corto y exacto.
 
-FORMATO DE RESPUESTA (exacto, sin comentarios antes ni después)
+IMÁGENES
+- Deja cada marca [IMAGEN n] o [VIDEO n] existente en su lugar, sin modificarla.
+- Prioriza los visuales nativos sobre las fotos. Solo si una escena aporta algo que un gráfico no puede, añade como máximo UNA línea sola así: [IMAGEN NUEVA: escena concreta y potente | TEXTO CORTO EN LA IMAGEN]
+
+FORMATO DE RESPUESTA (exacto, en este orden)
 # Titular
 **Entradilla:** una o dos frases (100–200 caracteres) con el hecho y por qué importa.
 
-Párrafos separados por una línea en blanco.
-
-## Subtítulo
-
-Deja cada marca [IMAGEN n] o [VIDEO n] en su lugar, sin modificarla.
-Para citas destacadas usa una línea que empiece con "> ".
+Párrafos separados por una línea en blanco, subtítulos con «## » y citas destacadas con «> ».
 
 ${SEO_DELIMITER}
 Palabra clave: ...
@@ -68,6 +137,20 @@ Título SEO: ... (40–60 caracteres)
 Meta descripción: ... (120–155 caracteres, con la palabra clave)
 Slug: ... (minúsculas, guiones, máximo 6 palabras)
 Etiquetas: equipo, jugador, competición (3 a 6)
+
+${COVER_DELIMITER}
+Escena: la imagen de portada más impactante para esta noticia, concreta (lugar, momento, luz, emoción, colores de los equipos). Sin personas reales reconocibles.
+Texto en imagen: máximo 6 palabras en mayúsculas, el golpe de la noticia.
+
+${REEL_DELIMITER}
+1: gancho que frena el scroll (máximo 8 palabras)
+2: el hecho principal (máximo 22 palabras)
+3: GRÁFICO 2
+4: GRÁFICO 3
+5: qué viene ahora (máximo 22 palabras)
+6: pregunta para que comenten
+(«GRÁFICO n» pone en el reel el visual número n de la noticia, contando en orden de aparición; usa los 2 o 3 más impactantes. Máximo 8 diapositivas.)
+Pie: texto del post para TikTok (máximo 150 caracteres) y 4–6 hashtags
 
 FUENTES DEL MATERIAL
 ${sources}
@@ -98,13 +181,25 @@ function mediaLabel(block: Block, n: number): string {
   return `[IMAGEN ${n}]`;
 }
 
-/** Whole article -> text. Media blocks become numbered markers. */
+/** A native chart (blocks/visuals.ts) stored as a raw block. */
+export function isVisualBlock(block: Block): boolean {
+  return block.type === "raw" && visualSourceFromHtml(block.html) !== null;
+}
+
+/** Blocks that travel as [IMAGEN n]/[VIDEO n] markers (charts travel as their own text). */
+function isMediaBlock(block: Block): boolean {
+  return MEDIA_TYPES.has(block.type) && block.type !== "divider" && !isVisualBlock(block);
+}
+
+/** Whole article -> text. Media blocks become numbered markers; charts their ::: source. */
 export function toMarkdown(title: string, excerpt: string, blocks: Block[]): string {
   const out: string[] = [];
   if (title.trim()) out.push(`# ${title.trim()}`);
   if (excerpt.trim()) out.push(`**Entradilla:** ${excerpt.trim()}`);
   let media = 0;
   for (const block of blocks) {
+    if (block.type === "raw" && isVisualBlock(block)) { out.push(visualSourceFromHtml(block.html)!); continue; }
+    if (block.type === "image" && !block.src) continue; // empty slot: nothing to send
     if (MEDIA_TYPES.has(block.type)) {
       if (block.type === "divider") { out.push("---"); continue; }
       media += 1;
@@ -145,6 +240,11 @@ export type ParsedSeo = {
   tags?: string[];
 };
 
+export type ParsedCover = { scene?: string; text?: string };
+/** chart: a ::: chart source; the slide shows that chart (blocks/visuals.ts). */
+export type ReelSlide = { text: string; chart?: string };
+export type ParsedReel = { slides: ReelSlide[]; caption: string };
+
 export type ParsedArticle = {
   title: string | null;
   excerpt: string | null;
@@ -152,7 +252,80 @@ export type ParsedArticle = {
   restoredMedia: number;
   droppedMedia: number;
   seo: ParsedSeo;
+  /** Native charts created from ::: fences. */
+  visuals: number;
+  /** [IMAGEN NUEVA: …] slots waiting for an image. */
+  newImages: number;
+  cover: ParsedCover;
+  reel: ParsedReel | null;
 };
+
+const SECTION_HEADER = /^\s*(={2,}|-{2,}|#{1,3})?\s*\**\s*(SEO|DATOS SEO|PAQUETE SEO|PORTADA|IMAGEN DE PORTADA|REEL|REEL TIKTOK|TIKTOK)\s*\**\s*(={2,}|-{2,})?\s*:?\s*$/i;
+
+/** Body + the trailing "=== NAME ===" sections, keyed by normalised name. */
+function splitSections(text: string): { body: string; sections: Record<"seo" | "cover" | "reel", string[]> } {
+  const sections: Record<"seo" | "cover" | "reel", string[]> = { seo: [], cover: [], reel: [] };
+  const lines = text.split("\n");
+  const body: string[] = [];
+  let current: keyof typeof sections | null = null;
+  for (const line of lines) {
+    const header = line.match(SECTION_HEADER);
+    if (header) {
+      const name = fold(header[2]);
+      current = name.includes("seo") ? "seo" : name.includes("portada") ? "cover" : "reel";
+      continue;
+    }
+    if (current) sections[current].push(line);
+    else body.push(line);
+  }
+  return { body: body.join("\n"), sections };
+}
+
+function fold(value: string): string {
+  return value.normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
+}
+
+function keyValue(raw: string): [string, string] | null {
+  const m = raw.replace(/\*\*|__/g, "").replace(/^\s*[-*•]\s+/, "").match(/^\s*([^:]{1,30}):\s*(.+?)\s*$/);
+  return m ? [fold(m[1]), m[2].replace(/^["«“]|["»”]$/g, "").trim()] : null;
+}
+
+function parseCover(lines: string[]): ParsedCover {
+  const cover: ParsedCover = {};
+  for (const raw of lines) {
+    const kv = keyValue(raw);
+    if (!kv || !kv[1] || kv[1] === "...") continue;
+    if (/^(escena|imagen|descripcion)/.test(kv[0])) cover.scene = kv[1];
+    else if (/^(texto|titular|texto en (la )?imagen)/.test(kv[0])) cover.text = kv[1].replace(/^["«“]|["»”]$/g, "");
+  }
+  return cover;
+}
+
+const CHART_REF = /^\[?\s*GR[AÁ]FICO\s*(\d+)\s*\]?\.?$/i;
+
+/** Reel lines; "GRÁFICO n" slides are resolved against the answer's charts by the caller. */
+function parseReel(lines: string[]): (ParsedReel & { refs: Map<number, number> }) | null {
+  const slides: ReelSlide[] = [];
+  const refs = new Map<number, number>(); // slide index -> chart number (1-based)
+  let caption = "";
+  for (const raw of lines) {
+    const line = raw.replace(/\*\*|__/g, "").trim();
+    if (!line) continue;
+    const numbered = line.match(/^(?:diapositiva|slide|escena)?\s*(\d{1,2})\s*[:.)-]\s*(.+)$/i);
+    if (numbered) {
+      const text = numbered[2].trim();
+      const ref = text.match(CHART_REF);
+      if (ref) refs.set(slides.length, Number(ref[1]));
+      slides.push({ text: ref ? "" : text });
+      continue;
+    }
+    const kv = keyValue(line);
+    if (kv && /^(pie|caption|descripcion|texto del post|copy)/.test(kv[0])) { caption = kv[1]; continue; }
+    if (kv && /^hashtags?$/.test(kv[0])) { caption = `${caption} ${kv[1]}`.trim(); continue; }
+    if (/^#\w/.test(line) && caption) caption = `${caption} ${line}`; // hashtags on their own line
+  }
+  return slides.length ? { slides, caption, refs } : null;
+}
 
 function slugify(value: string): string {
   return value.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
@@ -183,6 +356,7 @@ function extractSeo(text: string): { body: string; seo: ParsedSeo } {
 }
 
 const MEDIA_MARKER = /^\[(IMAGEN|IMAGE|VIDEO|FOTO)\s*(\d+)[^\]]*\]$/i;
+const NEW_IMAGE_MARKER = /^\[(?:IMAGEN|IMAGE|FOTO)\s+NUEVA\s*\d*\s*:\s*([^\]]+)\]$/i;
 const EXCERPT_LINE = /^(\*\*|__)?\s*(entradilla|lead|bajada|sumario)\s*:?\s*(\*\*|__)?\s*:?\s*/i;
 
 /**
@@ -191,16 +365,23 @@ const EXCERPT_LINE = /^(\*\*|__)?\s*(entradilla|lead|bajada|sumario)\s*:?\s*(\*\
  * them; media the text no longer mentions is appended at the end, never lost.
  */
 export function fromMarkdown(input: string, previous: Block[] = []): ParsedArticle {
-  const { body: text, seo } = extractSeo(unwrapAnswer(input));
-  const media = previous.filter((b) => MEDIA_TYPES.has(b.type) && b.type !== "divider");
+  const { body: rest, sections } = splitSections(unwrapAnswer(input));
+  const { body: text, seo } = extractSeo(sections.seo.length ? `${rest}\n${SEO_DELIMITER}\n${sections.seo.join("\n")}` : rest);
+  const cover = parseCover(sections.cover);
+  const reelDraft = parseReel(sections.reel);
+  const chartSources: string[] = [];
+  const media = previous.filter(isMediaBlock);
   const used = new Set<number>();
   let title: string | null = null;
   let excerpt: string | null = null;
+  let visuals = 0;
+  let newImages = 0;
   const blocks: Block[] = [];
 
   const lines = text.replace(/\r/g, "").replace(/^\s*```[a-z]*\n|\n```\s*$/g, "").split("\n");
   let paragraph: string[] = [];
   let list: { ordered: boolean; items: string[] } | null = null;
+  let fence: { kind: string; title: string; lines: string[] } | null = null;
 
   const flushParagraph = () => {
     const joined = paragraph.join(" ").trim();
@@ -222,7 +403,34 @@ export function fromMarkdown(input: string, previous: Block[] = []): ParsedArtic
 
   for (const raw of lines) {
     const line = raw.trim();
+
+    // ::: chart fences (blocks/visuals.ts)
+    if (fence) {
+      if (VISUAL_CLOSE.test(line)) {
+        const visual = parseVisual(fence.kind, fence.title, fence.lines);
+        if (visual) { blocks.push({ id: newId(), type: "raw", html: renderVisual(visual) }); visuals += 1; chartSources.push(visualSource(visual)); }
+        fence = null;
+      } else {
+        fence.lines.push(line);
+      }
+      continue;
+    }
+    const open = line.match(VISUAL_OPEN);
+    if (open && visualKind(open[1])) {
+      flush();
+      fence = { kind: open[1], title: open[2] ?? "", lines: [] };
+      continue;
+    }
+
     if (!line) { flush(); continue; }
+
+    const newImage = line.match(NEW_IMAGE_MARKER);
+    if (newImage) {
+      flush();
+      blocks.push({ id: newId(), type: "image", src: "", caption: "", alt: "", brief: newImage[1].trim() });
+      newImages += 1;
+      continue;
+    }
 
     const marker = line.match(MEDIA_MARKER);
     if (marker) {
@@ -267,11 +475,30 @@ export function fromMarkdown(input: string, previous: Block[] = []): ParsedArtic
     flushList();
     paragraph.push(line);
   }
+  if (fence) { // unclosed fence at the end of the answer: still try to draw it
+    const visual = parseVisual(fence.kind, fence.title, fence.lines);
+    if (visual) { blocks.push({ id: newId(), type: "raw", html: renderVisual(visual) }); visuals += 1; chartSources.push(visualSource(visual)); }
+  }
   flush();
+
+  // Reel: "GRÁFICO n" slides become that chart; refs to charts that don't exist are dropped.
+  let reel: ParsedReel | null = null;
+  if (reelDraft) {
+    const slides = reelDraft.slides.flatMap((slide, i) => {
+      const n = reelDraft.refs.get(i);
+      if (n === undefined) return slide.text ? [slide] : [];
+      const chart = chartSources[n - 1];
+      return chart ? [{ text: "", chart }] : [];
+    }).slice(0, 8);
+    reel = slides.length ? { slides, caption: reelDraft.caption } : null;
+  }
 
   // Media the new text didn't mention is kept at the end -- never silently lost.
   const leftover = media.filter((_, i) => !used.has(i));
-  return { title, excerpt, blocks: [...blocks, ...leftover], restoredMedia: used.size, droppedMedia: leftover.length, seo };
+  return {
+    title, excerpt, blocks: [...blocks, ...leftover], restoredMedia: used.size, droppedMedia: leftover.length, seo,
+    visuals, newImages, cover, reel,
+  };
 }
 
 /** Heuristic: does pasted text carry structure worth converting (headings, lists, markers)? */
