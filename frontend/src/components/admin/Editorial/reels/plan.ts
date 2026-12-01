@@ -111,7 +111,7 @@ export function readSeconds(text: string): number {
  * Short on purpose — the picture carries the numbers; the voice says why they matter.
  */
 export function chartNarration(v: Visual): string {
-  const blockingIssue = validateVisual(v).find((issue) => /repite los nombres de los equipos como valores/i.test(issue));
+  const blockingIssue = validateVisual(v).find(isBlockingVisualIssue);
   if (blockingIssue) return "Comparación pendiente de corregir. Revisa los valores de cada equipo antes de exportar el reel.";
   const spec = getSpec(v.kind);
   const lead = (v.title && !spec.titleInBody ? v.title : spec.label).replace(/[.:;,\s]+$/, "");
@@ -163,7 +163,7 @@ export function buildPlan(input: PlanInput): ReelPlan {
     const visual = slide.chart ? visualFromSource(slide.chart) : null;
     const text = clean(slide.text);
     // A chart scene says the script's own line for it ("GRÁFICO 2: …") or a short reading of it.
-    const blockingIssue = visual ? validateVisual(visual).find(isBlockingVisualIssue) : undefined;
+    const blockingIssue = slide.chart && !visual ? "No se puede interpretar el gráfico: revisa el bloque y sus filas." : visual ? validateVisual(visual).find(isBlockingVisualIssue) : undefined;
     const narration = type === "chart"
       ? blockingIssue ? "Gráfico pendiente de corregir. Revisa sus datos antes de generar la narración." : (text || (visual ? chartNarration(visual) : ""))
       : text;
