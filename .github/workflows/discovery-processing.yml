@@ -32,5 +32,5 @@ jobs:
           SCRAPER_MAX_AGE_HOURS: ${{ vars.SCRAPER_MAX_AGE_HOURS }}
           SCRAPER_MAX_ITEMS_PER_SOURCE: ${{ vars.SCRAPER_MAX_ITEMS_PER_SOURCE }}
           SCRAPER_MAX_NEW_ITEMS: ${{ vars.SCRAPER_MAX_NEW_ITEMS }}
-          SCRAPER_FETCH_FULL_TEXT: ${{ vars.SCRAPER_FETCH_FULL_TEXT }}
+          SCRAPER_FETCH_FULL_TEXT: ${{ vars.SCRAPER_FETCH_FULL_TEXT }}\n          SCRAPER_ALLOW_SOURCE_IMAGES: ${{ vars.SCRAPER_ALLOW_SOURCE_IMAGES }}
         run: python automation/run_discovery_jobs.py
