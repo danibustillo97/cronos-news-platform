@@ -77,6 +77,8 @@ export default async function Page({ params }: PageProps) {
   // (sección 12 del pedido).
   const dateModified = news.updated_at && news.updated_at !== news.published_at ? news.updated_at : news.published_at;
   const imageUrl = safeEditorialImageUrl(news.image_url);
+  // Do not serialize a third-party image URL into the client payload either.
+  const safeNews = { ...news, image_url: imageUrl };
   const authorName = publicAuthorName(news.author);
   const authorEntity = authorName === 'NEXUS News'
     ? { '@type': 'Organization', name: authorName, url: 'https://www.nexusnews.info/about' }
