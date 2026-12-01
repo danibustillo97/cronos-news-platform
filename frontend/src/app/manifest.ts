@@ -1,7 +1,7 @@
 import type { MetadataRoute } from 'next'
 
-// App instalable (Android/escritorio). iOS usa además apple-touch-icon y
-// las metas appleWebApp de app/layout.tsx.
+// App instalable. iOS toma el icono apple-touch-icon definido en app/layout.tsx;
+// Android y escritorio usan los PNG de marca disponibles en public/.
 export default function manifest(): MetadataRoute.Manifest {
   return {
     name: 'NEXUS News',
@@ -17,11 +17,12 @@ export default function manifest(): MetadataRoute.Manifest {
     lang: 'es-CO',
     categories: ['sports', 'news'],
     icons: [
-      { src: '/favicon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' },
+      { src: '/android-chrome-192x192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+      { src: '/android-chrome-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
     ],
     shortcuts: [
-      { name: 'Partidos', url: '/deportes/futbol?view=matches', icons: [{ src: '/favicon.svg', sizes: 'any' }] },
-      { name: 'Tablas', url: '/deportes/futbol/tabla', icons: [{ src: '/favicon.svg', sizes: 'any' }] },
+      { name: 'Partidos', url: '/deportes/futbol?view=matches', icons: [{ src: '/android-chrome-192x192.png', sizes: '192x192', type: 'image/png' }] },
+      { name: 'Tablas', url: '/deportes/futbol/tabla', icons: [{ src: '/android-chrome-192x192.png', sizes: '192x192', type: 'image/png' }] },
     ],
   }
 }
