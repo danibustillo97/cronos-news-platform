@@ -69,6 +69,56 @@ describe("team comparison quality", () => {
   });
 });
 
+describe("semantic quality gate", () => {
+  it("blocks a scoreboard that assigns both sides to the same team", () => {
+    const issues = validateVisuals([
+      fence("marcador", "Colombia vs Japón", [
+        "Colombia | 1",
+        "Colombia | 2",
+        "Oficial: Federación",
+      ]),
+    ]);
+    expect(issues).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        level: "error",
+        message: expect.stringContaining("mismo equipo"),
+      }),
+    ]));
+  });
+
+  it("blocks a goal event attributed to a team outside the match", () => {
+    const issues = validateVisuals([
+      fence("flujo", "Colombia vs Japón", [
+        "54' | Egipto | Gol de Daniel Tamer",
+        "Fuente: acta del partido",
+      ]),
+    ]);
+    expect(issues).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        level: "error",
+        message: expect.stringContaining("no coincide con el título"),
+      }),
+    ]));
+  });
+
+  it("does not compare the score of a different match against a match flow", () => {
+    const issues = validateVisuals([
+      fence("marcador", "Colombia vs Japón", ["Colombia | 2", "Japón | 1", "Oficial: Federación"]),
+      fence("flujo", "Egipto vs Colombia", ["54' | Egipto | Gol de Daniel Tamer", "Fuente: acta del partido"]),
+    ]);
+    expect(issues.some((issue) => /Los goles listados dan/.test(issue.message))).toBe(false);
+  });
+
+  it("accepts valid xG boundary values of 0 and 1", () => {
+    const source = fence("xg", "Colombia vs Japón", [
+      "12' | Colombia | 0",
+      "27' | Japón | 1",
+      "Fuente: proveedor de datos",
+    ]);
+    expect(validateVisuals([source]).some((issue) => /xG fuera de 0–1/.test(issue.message))).toBe(false);
+  });
+});
+
 describe("new kinds", () => {
   it("evolución: header row names the series, gaps stay gaps, text alternative published", () => {
     const v = parseVisual("evolucion", "Goles por temporada", ["Temporada | Haaland | Kane", "2021-22 | 22 | 17", "2022-23 | 36 |", "2023-24 | 27 | 36"])!;
