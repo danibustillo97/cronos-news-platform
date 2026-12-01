@@ -58,7 +58,7 @@ def test_parse_rss_reads_media_image_author_and_content_encoded():
     assert first.image_url == "https://img.test/a.jpg"
     assert first.author == "Ana"
     assert first.published == datetime(2026, 11, 23, 10, 0, tzinfo=timezone.utc)
-    assert records[2].description.startswith("Texto completo")  # content:encoded beats short description
+    assert records[2].description == "corto"  # never ingest full content:encoded article bodies
 
 
 def test_parse_atom():
@@ -134,7 +134,7 @@ def test_ingest_full_pipeline(monkeypatch):
     assert madrid.category_id == "cat-futbol"                         # source hint
     assert madrid.materials[0].url == "https://img.test/a.jpg"        # feed image wins over og:image
     assert madrid.scores.freshness_score is not None
-    assert items["Con content encoded"].raw_text.startswith("Texto completo")  # page 404 -> feed content
+    assert items["Con content encoded"].raw_text == "corto"  # page 404 -> short feed description
 
 
 def test_ingest_skips_duplicates_and_respects_budget(monkeypatch):
