@@ -64,20 +64,20 @@ export async function generateMetadata(): Promise<Metadata> {
     // by child routes in Next.js and incorrectly tells Google every route as the homepage.
     title: {
       default: seo.title,
-      template: '%s | Nexus News'
+      template: '%s | NEXUS News'
     },
     description: seo.description,
     keywords: seo.keywords,
-    authors: [{ name: 'Nexus News Team' }],
-    creator: 'Nexus News',
-    publisher: 'Nexus News',
+    authors: [{ name: 'NEXUS News' }],
+    creator: 'NEXUS News',
+    publisher: 'NEXUS News',
     openGraph: {
       type: 'website',
       locale: 'es_CO',
       url: 'https://www.nexusnews.info',
       title: seo.title,
       description: seo.description,
-      siteName: 'Nexus News',
+      siteName: 'NEXUS News',
       images: [
         {
           url: '/opengraph-image',
@@ -89,7 +89,7 @@ export async function generateMetadata(): Promise<Metadata> {
     },
     twitter: {
       card: 'summary_large_image',
-      title: 'Nexus News | Noticias Deportivas',
+      title: 'NEXUS News | Noticias Deportivas',
       description: seo.description,
       images: ['/opengraph-image'],
     },
