@@ -5,7 +5,6 @@ import ArticleClient from './ArticleClient';
 import { publicAuthorName } from '@/lib/byline';
 import { jsonLdScript } from '@/lib/jsonLd';
 import { safeEditorialImageUrl } from '@/lib/media';
-import { buildArticleSeoTitle } from '@/lib/seoTitle';
 
 interface PageProps {
   params: Promise<{ slug: string }>;
@@ -33,8 +32,8 @@ export async function generateMetadata(
   const description = String(data.summary || data.excerpt || data.title).replace(/\s+/g, ' ').trim().slice(0, 160);
 
   return {
-    // Short display title for search snippets; the article H1, Open Graph and NewsArticle headline stay unchanged.
-    title: { absolute: buildArticleSeoTitle(data.title) },
+    // Keep the HTML title identical to the visible H1 and NewsArticle headline.
+    title: { absolute: data.title },
     description,
     alternates: { canonical: url },
     keywords: data.tags && data.tags.length > 0 ? data.tags : undefined,
