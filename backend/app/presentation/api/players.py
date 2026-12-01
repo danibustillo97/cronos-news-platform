@@ -11,6 +11,7 @@ minutes: player pages are popular and ESPN data changes once per match.
 from __future__ import annotations
 
 import re
+import unicodedata
 import time
 from typing import Any
 
@@ -195,6 +196,76 @@ async def search_players(response: Response, q: str = Query(..., min_length=2, m
         players = _store(key, parse_search(payload, limit))
     response.headers["Cache-Control"] = "public, max-age=300"
     return {"players": players}
+
+
+_WIKI_API = "https://{lang}.wikipedia.org/w/api.php"
+_UA = {"User-Agent": "NexusSportsBot/1.0 (sports newsroom; player photos)"}
+
+
+def _name_tokens(text: str) -> set[str]:
+    folded = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower()
+    return {w for w in re.findall(r"[a-z]+", folded) if len(w) > 2}
+
+
+def same_person(name: str, page_title: str) -> bool:
+    """The page is about THIS player: its title (minus "(futbolista)") carries his surname
+    and, when the name has two or more words, another of his names. A search hit on
+    a namesake or a teammate is never good enough for a face."""
+    wanted = [w for w in re.findall(r"[a-z]+", unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().lower()) if len(w) > 2]
+    if not wanted:
+        return False
+    title = _name_tokens(page_title.split("(")[0])
+    shared = set(wanted) & title
+    return wanted[-1] in title and len(shared) >= min(2, len(set(wanted)))
+
+
+def parse_wiki_photo(payload: dict, name: str | None = None) -> dict | None:
+    """Wikipedia pageimages answer -> {image, credit, page}. pageimages only returns free-licence images.
+    With `name`, only a page about that very player counts."""
+    pages = ((payload.get("query") or {}).get("pages") or {}).values()
+    ranked = sorted(pages, key=lambda p: p.get("index", 99))
+    for page in ranked:
+        thumb = (page.get("thumbnail") or {}).get("source")
+        if thumb and (name is None or same_person(name, str(page.get("title") or ""))):
+            return {"image": thumb, "credit": "Wikimedia Commons (licencia libre)", "page": page.get("title")}
+    return None
+
+
+@router.get("/photo")
+async def player_photo(response: Response, name: str = Query(..., min_length=3, max_length=80),
+                       id: str | None = Query(None, max_length=12)) -> dict:
+    """The player's real photo: ESPN headshot when it exists, else the free-licence photo of
+    their Wikipedia article (fine for the portal and for monetized reels, with credit)."""
+    key = f"photo:{id or ''}:{name.lower()}"
+    hit = _cached(key)
+    if hit is not None:
+        response.headers["Cache-Control"] = "public, max-age=86400"
+        return hit
+    result: dict = {"image": None, "credit": None}
+    async with httpx.AsyncClient(timeout=_TIMEOUT, headers=_UA, follow_redirects=True) as client:
+        if id and _ID.match(id):
+            try:
+                head = await client.head(_HEADSHOT.format(id=id))
+                if head.status_code == 200:
+                    result = {"image": _HEADSHOT.format(id=id), "credit": "ESPN"}
+            except httpx.HTTPError:
+                pass
+        if not result["image"]:
+            for lang, hint in (("es", "futbolista"), ("en", "footballer")):
+                try:
+                    res = await client.get(_WIKI_API.format(lang=lang), params={
+                        "action": "query", "format": "json", "generator": "search", "gsrsearch": f"{name} {hint}",
+                        "gsrlimit": 3, "prop": "pageimages", "piprop": "thumbnail", "pithumbsize": 600,
+                    })
+                    found = parse_wiki_photo(res.json(), name) if res.status_code == 200 else None
+                except (httpx.HTTPError, ValueError):
+                    found = None
+                if found:
+                    result = found
+                    break
+    _store(key, result)
+    response.headers["Cache-Control"] = "public, max-age=86400"
+    return result
 
 
 @router.get("/{player_id}")

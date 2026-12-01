@@ -1,3 +1,5 @@
+import type { Slide as RecapSlide, RecapMatch } from "./recap";
+import type { BookingCard, Duel, PlayerCard, PollResult, ResultCard, SubCard, Timeline } from "./eventGraphics";
 import type { DesignStyle, FootballScoreboard, FootballTeamPlayer, GraphicVariant } from "../graphicExport";
 import { COMPETITIONS, getCompetition } from "./competitions";
 
@@ -7,7 +9,7 @@ export interface DesignOutput {
   height: number;
 }
 
-export const FOOTBALL_VARIANTS: GraphicVariant[] = ["elite", "compact", "editorial", "live", "goal", "lower", "var", "events", "prematch", "lineup-home", "lineup-away", "stats", "multi", "goal-alert", "poll", "dato", "pro", "goal-pro"];
+export const FOOTBALL_VARIANTS: GraphicVariant[] = ["elite", "compact", "editorial", "live", "goal", "lower", "var", "events", "prematch", "lineup-home", "lineup-away", "stats", "multi", "goal-alert", "poll", "dato", "pro", "goal-pro", "cinta", "recap", "ad", "sub", "card", "timeline", "duel", "poll-result", "standings", "result-card", "player"];
 
 /** Other matches shown at once by the "multi" panel (fed by useLiveBoard). */
 export interface MultiScore {
@@ -37,6 +39,49 @@ export function setGoalCard(card: GoalCard | null) {
   goalCard = card;
   multiVersion += 1;
 }
+
+/** Automatic show: the slide on screen + crests as data URLs (keyed by the remote URL). */
+let recapSlide: RecapSlide | null = null;
+let recapLogos: Record<string, string> = {};
+let recapStep = "";
+export function setRecapSlide(slide: RecapSlide | null, logos: Record<string, string> = recapLogos, step = "") {
+  recapSlide = slide;
+  recapLogos = logos;
+  recapStep = step;
+  multiVersion += 1;
+}
+
+/** Advertising box shown next to the show (image as data URL). */
+let adImage: { src: string; name: string } | null = null;
+export function setAdImage(ad: { src: string; name: string } | null) { adImage = ad; multiVersion += 1; }
+/** Own messages for the ticker ("Síguenos en…", promos). */
+let cintaExtra: string[] = [];
+export function setCintaExtra(lines: string[]) {
+  const next = lines.map((l) => l.trim()).filter(Boolean).slice(0, 10);
+  if (JSON.stringify(next) === JSON.stringify(cintaExtra)) return;
+  cintaExtra = next;
+  multiVersion += 1;
+}
+
+/** Running data bar ("cinta"): pages rotate (advanceCinta) through scores and facts. */
+let cintaPage = 0;
+let cintaFacts: string[] = [];
+export function advanceCinta() { cintaPage += 1; multiVersion += 1; }
+export function setCintaFacts(facts: string[]) {
+  const next = facts.filter(Boolean).slice(0, 8);
+  if (JSON.stringify(next) === JSON.stringify(cintaFacts)) return;
+  cintaFacts = next;
+  multiVersion += 1;
+}
+
+/** Data of the Phase 3 graphics, keyed by the graphic's title ("gfx:…"), so Preview and Program can differ. */
+const graphicData = new Map<string, unknown>();
+export function setGraphicData(key: string, data: unknown) {
+  graphicData.set(key, data);
+  if (graphicData.size > 60) graphicData.delete(graphicData.keys().next().value as string);
+  multiVersion += 1;
+}
+export const getPollBoard = () => pollBoard;
 
 export function setPollBoard(board: PollBoard | null) {
   const next = JSON.stringify(board);
@@ -337,7 +382,7 @@ function multi(_p: Palette, title: string): DesignOutput {
     <span style="margin-left:auto;font:700 14px 'Segoe UI',Arial;letter-spacing:.2em;color:${theme.accent}">EN VIVO</span>
   </div>`;
   if (!rows.length) {
-    const html = `<div class="nx" style="width:900px;color:#fff;${FONT_TXT};background:${SURFACE};border-radius:6px;overflow:hidden;box-shadow:0 16px 40px rgba(0,0,0,.55)">${header}<div style="padding:22px 26px;font:500 20px 'Segoe UI',Arial;color:rgba(255,255,255,.7)">Sin partidos en vivo en este momento</div></div>`;
+    const html = `<div class="nx" style="width:900px;color:#fff;${FONT_TXT};background:${SURFACE};border-radius:6px;overflow:hidden;box-shadow:0 16px 40px rgba(0,0,0,.55)">${header}<div style="padding:22px 26px;font:500 20px 'Segoe UI',Arial;color:rgba(255,255,255,.7)">Sin partidos en vivo ahora · elígelos en «Partidos de hoy» (botón Multi)</div></div>`;
     return { html, width: 900, height: 140 };
   }
   if (rows.length <= 2) {
@@ -493,6 +538,380 @@ function goalPro(p: Palette): DesignOutput {
   ${g.fact ? `<div style="margin-top:8px;padding:12px 22px;border-radius:8px;background:${SURFACE};box-shadow:inset 4px 0 0 ${p.accent};font:600 21px 'Segoe UI',Arial;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">📊 ${esc(g.fact)}</div>` : ""}
 </div>`;
   return { html, width: 1180, height: g.fact ? 262 : 196 };
+}
+
+const RECAP_ACCENT: Record<string, string> = { "uefa.champions": "#9cc0ff", "col.1": "#ffd400", "conmebol.libertadores": "#f5c542", "conmebol.sudamericana": "#4fc3f7", "uefa.europa": "#ff8a00" };
+
+// ---------------------------------------------------------------- Phase 3 graphics
+const crestImg = (src: string | undefined, label: string, size: number) => multiCrest(safeSrc(src) || undefined, label, size);
+const teamTint = (c: string | undefined, fallback: string) => (isHex(c) && luminance(c!) > 0.08 ? c! : fallback);
+const empty = (w: number, h: number, text: string) => ({ html: `<div class="nx" style="width:${w}px;height:${h}px;display:grid;place-items:center;color:rgba(255,255,255,.7);${FONT_TXT};font-size:24px;background:${SURFACE};border-radius:10px">${esc(text)}</div>`, width: w, height: h });
+
+function subCard(d: SubCard | undefined, p: Palette): DesignOutput {
+  const W = 1000; const H = 172;
+  if (!d) return empty(W, H, "Cambio: sin datos del partido");
+  const tint = teamTint(d.team.color, p.accent);
+  const row = (dir: "in" | "out", name: string) => `<div style="display:flex;align-items:center;gap:14px">
+      <span style="width:30px;height:30px;border-radius:6px;display:grid;place-items:center;background:${dir === "in" ? "#16a34a" : "#dc2626"};font:900 18px 'Segoe UI',Arial">${dir === "in" ? "▲" : "▼"}</span>
+      <span style="font:800 13px 'Segoe UI',Arial;letter-spacing:.2em;color:rgba(255,255,255,.6);width:64px">${dir === "in" ? "ENTRA" : "SALE"}</span>
+      <span style="${NUM};font-size:${dir === "in" ? 36 : 28}px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;${dir === "out" ? "color:rgba(255,255,255,.75)" : ""}">${esc(name)}</span></div>`;
+  const html = `<div class="nx" style="width:${W}px;height:${H}px;display:flex;color:#fff;${FONT_TXT};border-radius:10px;overflow:hidden;background:${SURFACE};box-shadow:0 18px 40px rgba(0,0,0,.55),inset 0 0 0 2px ${p.accent}55">
+    <div style="width:170px;flex-shrink:0;display:grid;place-items:center;background:linear-gradient(135deg,${tint},${tint}55)">${crestImg(d.team.logo, d.team.short, 120)}</div>
+    <div style="flex:1;min-width:0;padding:16px 26px;display:flex;flex-direction:column;justify-content:center;gap:8px">
+      <div style="display:flex;align-items:center;gap:12px;font:800 15px 'Segoe UI',Arial;letter-spacing:.24em;color:${p.accent}">CAMBIO · ${esc(d.team.name.toUpperCase())}${d.injury ? `<span style="padding:2px 8px;border-radius:4px;background:#dc2626;color:#fff;letter-spacing:.12em">POR LESIÓN</span>` : ""}</div>
+      ${row("in", d.playerIn)}
+      ${d.playerOut ? row("out", d.playerOut) : ""}
+    </div>
+    <div style="width:130px;flex-shrink:0;display:grid;place-items:center;background:${p.accent};color:${onColor(p.accent)};${NUM};font-size:46px;font-weight:900">${esc(d.minute)}</div>
+  </div>`;
+  return { html, width: W, height: H };
+}
+
+function bookingCard(d: BookingCard | undefined, p: Palette): DesignOutput {
+  const W = 920; const H = 150;
+  if (!d) return empty(W, H, "Tarjeta: sin datos del partido");
+  const color = d.color === "red" ? "#e11d2e" : "#facc15";
+  const html = `<div class="nx" style="width:${W}px;height:${H}px;display:flex;align-items:stretch;color:#fff;${FONT_TXT};border-radius:10px;overflow:hidden;background:${SURFACE};box-shadow:0 18px 40px rgba(0,0,0,.55),inset 0 0 0 2px ${color}88">
+    <div style="width:150px;flex-shrink:0;display:grid;place-items:center;background:rgba(255,255,255,.04)">
+      <div style="width:62px;height:88px;border-radius:7px;background:${color};transform:rotate(-12deg);box-shadow:0 10px 24px ${color}66,inset 0 -8px 0 rgba(0,0,0,.12)"></div>
+    </div>
+    <div style="flex:1;min-width:0;padding:18px 24px;display:flex;flex-direction:column;justify-content:center;gap:6px">
+      <div style="font:800 15px 'Segoe UI',Arial;letter-spacing:.24em;color:${color}">TARJETA ${d.color === "red" ? "ROJA" : "AMARILLA"}</div>
+      <div style="${NUM};font-size:42px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(d.player)}</div>
+      <div style="display:flex;align-items:center;gap:10px;font:600 19px 'Segoe UI',Arial;color:rgba(255,255,255,.8)">${crestImg(d.team.logo, d.team.short, 28)} ${esc(d.team.name)}</div>
+    </div>
+    <div style="width:120px;flex-shrink:0;display:grid;place-items:center;background:${color};color:${onColor(color)};${NUM};font-size:42px;font-weight:900">${esc(d.minute)}</div>
+  </div>`;
+  return { html, width: W, height: H };
+}
+
+function timelineBar(d: Timeline | undefined, p: Palette): DesignOutput {
+  const W = 1600; const H = 250;
+  if (!d) return empty(W, H, "Línea de tiempo: sin datos del partido");
+  const L = 60; const R = W - 60; const axisY = 160;
+  const x = (min: number) => L + ((R - L) * Math.min(min, d.end)) / d.end;
+  const icon = (t: Timeline["events"][number]["type"]) => t === "goal" ? `<span style="font-size:22px">⚽</span>`
+    : t === "sub" ? `<span style="font:900 16px 'Segoe UI',Arial;color:#4ade80">⇄</span>`
+    : `<span style="display:inline-block;width:13px;height:18px;border-radius:2px;background:${t === "red" ? "#e11d2e" : "#facc15"}"></span>`;
+  const ticks = [0, 15, 30, 45, 60, 75, 90].filter((m) => m <= d.end).map((m) => `<div style="position:absolute;left:${x(m)}px;top:${axisY - 6}px;width:2px;height:12px;background:rgba(255,255,255,.35)"></div>
+    <div style="position:absolute;left:${x(m) - 20}px;width:40px;top:${axisY + 10}px;text-align:center;font:700 13px 'Segoe UI',Arial;color:rgba(255,255,255,.5)">${m === 45 ? "ET" : `${m}'`}</div>`).join("");
+  // events stacked when they share the minute
+  const used = new Map<string, number>();
+  const marks = d.events.filter((e) => e.type !== "sub" || d.events.length < 26).map((e) => {
+    const key = `${e.team}:${Math.round(e.minute / 3)}`;
+    const n = used.get(key) ?? 0;
+    used.set(key, n + 1);
+    const top = e.team === "home" ? axisY - 44 - n * 30 : axisY + 34 + n * 30;
+    const big = e.type === "goal";
+    return `<div style="position:absolute;left:${x(e.minute) - 15}px;top:${top}px;width:30px;height:28px;display:grid;place-items:center" title="${esc(e.player)}">${icon(e.type)}</div>
+      ${big ? `<div style="position:absolute;left:${x(e.minute) - 70}px;width:140px;top:${e.team === "home" ? top - 22 : top + 28}px;text-align:center;font:700 13px 'Segoe UI',Arial;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(e.player.split(" ").slice(-1)[0])} ${esc(e.label)}</div>` : ""}`;
+  }).join("");
+  const html = `<div class="nx" style="width:${W}px;height:${H}px;position:relative;color:#fff;${FONT_TXT};border-radius:12px;overflow:hidden;background:${SURFACE};box-shadow:0 18px 40px rgba(0,0,0,.55),inset 0 0 0 2px ${p.accent}44">
+    <div style="position:absolute;left:0;right:0;top:0;height:52px;display:flex;align-items:center;gap:14px;padding:0 22px;border-bottom:1px solid ${HAIR}">
+      ${crestImg(d.home.logo, d.home.short, 32)}<span style="${NUM};font-size:24px;font-weight:800">${esc(d.home.name)}</span>
+      <span style="${NUM};font-size:28px;font-weight:900;padding:0 12px;background:${p.accent};color:${onColor(p.accent)};border-radius:6px">${esc(d.score)}</span>
+      <span style="${NUM};font-size:24px;font-weight:800">${esc(d.away.name)}</span>${crestImg(d.away.logo, d.away.short, 32)}
+      <span style="margin-left:auto;font:800 14px 'Segoe UI',Arial;letter-spacing:.2em;color:${p.accent}">LÍNEA DE TIEMPO · ${esc(d.status)}</span>
+    </div>
+    <div style="position:absolute;left:${L}px;width:${R - L}px;top:${axisY - 2}px;height:4px;border-radius:2px;background:linear-gradient(90deg,${teamTint(d.home.color, p.accent)},${teamTint(d.away.color, "#e5e7eb")})"></div>
+    <div style="position:absolute;left:14px;top:${axisY - 40}px;font:800 12px 'Segoe UI',Arial;color:rgba(255,255,255,.55)">${esc(d.home.short)}</div>
+    <div style="position:absolute;left:14px;top:${axisY + 26}px;font:800 12px 'Segoe UI',Arial;color:rgba(255,255,255,.55)">${esc(d.away.short)}</div>
+    ${ticks}${marks}
+  </div>`;
+  return { html, width: W, height: H };
+}
+
+function duelBoard(d: Duel | undefined, p: Palette): DesignOutput {
+  const W = 1320;
+  if (!d) return empty(W, 640, "Duelo: elige dos jugadores");
+  const H = 58 + 26 + Math.max(330, Math.min(7, d.rows.length) * 64) + 50;
+  const head = (pl: Duel["a"], align: "left" | "right") => `<div style="display:flex;flex-direction:column;align-items:center;gap:10px;width:300px">
+      <div style="width:190px;height:190px;border-radius:50%;overflow:hidden;background:rgba(255,255,255,.06);box-shadow:inset 0 0 0 3px ${p.accent}">${pl.image && safeSrc(pl.image) ? `<img src="${esc(pl.image)}" alt="" style="width:100%;height:100%;object-fit:cover;object-position:top" />` : `<div style="height:100%;display:grid;place-items:center;${NUM};font-size:64px;font-weight:900">${esc(pl.name.split(" ").map((w) => w[0]).join("").slice(0, 2))}</div>`}</div>
+      <div style="${NUM};font-size:32px;font-weight:900;text-align:center;line-height:1.05">${esc(pl.name)}</div>
+      <div style="font:600 18px 'Segoe UI',Arial;color:rgba(255,255,255,.7);text-align:${align === "left" ? "center" : "center"}">${esc([pl.team, pl.position].filter(Boolean).join(" · "))}</div>
+    </div>`;
+  const rows = d.rows.slice(0, 7).map((r) => {
+    const total = r.a + r.b || 1;
+    const better = r.a === r.b ? "none" : r.a > r.b ? "a" : "b";
+    return `<div style="display:grid;grid-template-columns:90px 1fr 90px;align-items:center;gap:14px">
+      <span style="${NUM};font-size:32px;font-weight:900;text-align:right;color:${better === "a" ? p.accent : "#fff"}">${r.a}${r.suffix ?? ""}</span>
+      <div><div style="font:800 14px 'Segoe UI',Arial;letter-spacing:.2em;text-transform:uppercase;text-align:center;color:rgba(255,255,255,.6);margin-bottom:5px">${esc(r.label)}</div>
+        <div style="display:flex;height:12px;border-radius:6px;overflow:hidden;background:rgba(255,255,255,.08)"><div style="width:${(r.a / total) * 100}%;background:${better === "b" ? "rgba(255,255,255,.35)" : p.accent}"></div><div style="flex:1;background:${better === "a" ? "rgba(255,255,255,.35)" : "#e5e7eb"}"></div></div></div>
+      <span style="${NUM};font-size:32px;font-weight:900;color:${better === "b" ? p.accent : "#fff"}">${r.b}${r.suffix ?? ""}</span>
+    </div>`;
+  }).join("");
+  const note = [d.a.competition, d.b.competition].filter(Boolean);
+  const html = `<div class="nx" style="width:${W}px;height:${H}px;color:#fff;${FONT_TXT};border-radius:14px;overflow:hidden;background:linear-gradient(160deg,rgba(10,12,18,.97),rgba(4,5,8,.97));box-shadow:0 26px 70px rgba(0,0,0,.6),inset 0 0 0 2px ${p.accent}55">
+    <div style="height:58px;display:flex;align-items:center;justify-content:center;gap:12px;border-bottom:2px solid ${p.accent};font:900 20px 'Segoe UI',Arial;letter-spacing:.3em">⚔ DUELO</div>
+    <div style="display:flex;align-items:flex-start;gap:20px;padding:26px 30px 0">
+      ${head(d.a, "left")}
+      <div style="flex:1;display:flex;flex-direction:column;gap:12px;padding-top:6px">${rows || `<div style="text-align:center;opacity:.6">Sin estadísticas comparables</div>`}</div>
+      ${head(d.b, "right")}
+    </div>
+    ${note.length ? `<div style="padding:14px 30px 0;font:600 14px 'Segoe UI',Arial;color:rgba(255,255,255,.45);text-align:center">Temporada: ${esc([...new Set(note)].join(" / "))} · datos ESPN</div>` : ""}
+  </div>`;
+  return { html, width: W, height: H };
+}
+
+function pollResultBoard(d: PollResult | undefined, p: Palette): DesignOutput {
+  const W = 1100;
+  if (!d) return empty(W, 200, "Resultado: lanza una votación primero");
+  const H = 190 + d.options.length * 74;
+  const rows = d.options.map((o) => `<div style="position:relative;height:60px;border-radius:10px;overflow:hidden;background:rgba(255,255,255,.06);${o.winner ? `box-shadow:inset 0 0 0 2px ${p.accent}` : ""}">
+      <div style="position:absolute;inset:0;width:${o.pct}%;background:${o.winner ? p.accent : "rgba(255,255,255,.18)"}"></div>
+      <div style="position:relative;height:100%;display:flex;align-items:center;gap:14px;padding:0 20px;color:${o.winner ? onColor(p.accent) : "#fff"}">
+        ${o.winner ? `<span style="font-size:24px">🏆</span>` : ""}<span style="flex:1;${NUM};font-size:26px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;${!o.winner ? "" : ""}">${esc(o.label)}</span>
+        <span style="${NUM};font-size:32px;font-weight:900">${o.pct}%</span>
+      </div></div>`).join("");
+  const html = `<div class="nx" style="width:${W}px;height:${H}px;color:#fff;${FONT_TXT};border-radius:14px;overflow:hidden;background:${SURFACE};box-shadow:0 22px 60px rgba(0,0,0,.6),inset 0 0 0 2px ${p.accent}55">
+    <div style="padding:22px 30px 10px">
+      <div style="font:800 15px 'Segoe UI',Arial;letter-spacing:.26em;color:${p.accent}">RESULTADO ${d.kind === "debate" ? "DEL DEBATE" : "DE LA VOTACIÓN"}</div>
+      <div style="${NUM};font-size:38px;font-weight:900;margin-top:6px;line-height:1.1">${esc(d.question)}</div>
+    </div>
+    <div style="padding:8px 30px;display:flex;flex-direction:column;gap:14px">${rows}</div>
+    <div style="padding:6px 30px;font:600 16px 'Segoe UI',Arial;color:rgba(255,255,255,.6)">${d.total.toLocaleString("es-CO")} ${d.total === 1 ? "voto" : "votos"} de la comunidad NEXUS</div>
+  </div>`;
+  return { html, width: W, height: H };
+}
+
+export interface StandingsData { name: string; highlight: string[]; rows: { pos: number; teamId: string; team: string; points: number; played: number; gd: number }[] }
+
+function standingsBoard(d: StandingsData | undefined, p: Palette): DesignOutput {
+  const W = 800;
+  if (!d || !d.rows.length) return empty(W, 200, "Tabla: la fuente no publicó posiciones");
+  // around the highlighted teams when the table is long (max 12 rows)
+  let rows = d.rows;
+  if (rows.length > 12) {
+    const keep = new Set<number>([0, 1, 2, 3]);
+    rows.forEach((r, i) => { if (d.highlight.includes(r.teamId)) { keep.add(i - 1); keep.add(i); keep.add(i + 1); } });
+    rows = rows.filter((_, i) => keep.has(i)).slice(0, 12);
+  }
+  const H = 90 + rows.length * 50 + 20;
+  const line = (r: StandingsData["rows"][number]) => {
+    const hl = d.highlight.includes(r.teamId);
+    return `<div style="display:grid;grid-template-columns:56px 1fr 70px 70px 80px;align-items:center;height:46px;padding:0 22px;border-radius:8px;${hl ? `background:${p.accent};color:${onColor(p.accent)};font-weight:900;` : "background:rgba(255,255,255,.04);"}${NUM};font-size:24px">
+      <span>${r.pos}</span><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:800">${esc(r.team)}</span>
+      <span style="text-align:right;opacity:.75">${r.played}</span><span style="text-align:right;opacity:.75">${r.gd > 0 ? "+" : ""}${r.gd}</span><span style="text-align:right;font-weight:900">${r.points}</span></div>`;
+  };
+  const html = `<div class="nx" style="width:${W}px;height:${H}px;color:#fff;${FONT_TXT};border-radius:14px;overflow:hidden;background:${SURFACE};box-shadow:0 22px 60px rgba(0,0,0,.6),inset 0 0 0 2px ${p.accent}55">
+    <div style="height:56px;display:flex;align-items:center;gap:12px;padding:0 24px;border-bottom:2px solid ${p.accent}"><span style="font:900 18px 'Segoe UI',Arial;letter-spacing:.24em;color:${p.accent}">TABLA</span><span style="${NUM};font-size:22px;font-weight:800">${esc(d.name)}</span></div>
+    <div style="display:grid;grid-template-columns:56px 1fr 70px 70px 80px;padding:8px 44px 4px;font:800 13px 'Segoe UI',Arial;letter-spacing:.16em;color:rgba(255,255,255,.5)"><span>#</span><span>EQUIPO</span><span style="text-align:right">PJ</span><span style="text-align:right">DG</span><span style="text-align:right">PTS</span></div>
+    <div style="padding:0 22px;display:flex;flex-direction:column;gap:4px">${rows.map(line).join("")}</div>
+  </div>`;
+  return { html, width: W, height: H };
+}
+
+function resultBoard(d: ResultCard | undefined, p: Palette): DesignOutput {
+  const W = 1080; const H = 360;
+  if (!d) return empty(W, H, "Resultado: sin datos del partido");
+  const side = (t: ResultCard["home"], goals: string[]) => `<div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:10px">
+      ${crestImg(t.logo, t.short, 120)}<div style="${NUM};font-size:34px;font-weight:900;text-align:center">${esc(t.name)}</div>
+      <div style="font:600 17px 'Segoe UI',Arial;color:rgba(255,255,255,.75);text-align:center;min-height:22px">${goals.map(esc).join(" · ")}</div></div>`;
+  const html = `<div class="nx" style="width:${W}px;height:${H}px;color:#fff;${FONT_TXT};border-radius:16px;overflow:hidden;background:linear-gradient(160deg,rgba(10,12,18,.97),rgba(4,5,8,.97));box-shadow:0 26px 70px rgba(0,0,0,.6),inset 0 0 0 2px ${p.accent}66">
+    <div style="height:54px;display:flex;align-items:center;justify-content:center;gap:12px;background:${p.accent};color:${onColor(p.accent)};font:900 22px 'Segoe UI',Arial;letter-spacing:.32em">${esc(d.label)}${d.competition ? `<span style="font:700 14px 'Segoe UI',Arial;letter-spacing:.14em;opacity:.75">· ${esc(d.competition)}</span>` : ""}</div>
+    <div style="display:flex;align-items:center;padding:26px 30px 0">${side(d.home, d.scorers.home)}
+      <div style="${NUM};font-size:110px;font-weight:900;padding:0 26px;line-height:1">${d.score.home}<span style="color:${p.accent}">-</span>${d.score.away}</div>
+      ${side(d.away, d.scorers.away)}</div>
+  </div>`;
+  return { html, width: W, height: H };
+}
+
+function playerBoard(d: PlayerCard | undefined, p: Palette): DesignOutput {
+  const W = 1000; const H = 420;
+  if (!d) return empty(W, H, "Jugador: sin datos de la fuente");
+  const photo = d.image && safeSrc(d.image) ? `<img src="${esc(d.image)}" alt="" style="width:100%;height:100%;object-fit:cover;object-position:top" />`
+    : `<div style="height:100%;display:grid;place-items:center;${NUM};font-size:90px;font-weight:900">${esc(d.name.split(" ").map((w) => w[0]).join("").slice(0, 2))}</div>`;
+  const html = `<div class="nx" style="width:${W}px;height:${H}px;display:flex;color:#fff;${FONT_TXT};border-radius:16px;overflow:hidden;background:${SURFACE};box-shadow:0 26px 70px rgba(0,0,0,.6),inset 0 0 0 2px ${p.accent}55">
+    <div style="width:330px;flex-shrink:0;background:linear-gradient(160deg,${p.accent}55,rgba(255,255,255,.04))">${photo}</div>
+    <div style="flex:1;min-width:0;padding:28px 34px;display:flex;flex-direction:column;gap:12px">
+      <div style="font:800 15px 'Segoe UI',Arial;letter-spacing:.26em;color:${p.accent}">${esc(d.headline.toUpperCase())}</div>
+      <div style="${NUM};font-size:52px;font-weight:900;line-height:1">${esc(d.name)}</div>
+      <div style="font:600 20px 'Segoe UI',Arial;color:rgba(255,255,255,.75)">${esc([d.team, d.position].filter(Boolean).join(" · "))}</div>
+      <div style="display:flex;gap:12px;margin-top:6px">${d.rows.map((r) => `<div style="flex:1;padding:10px 12px;border-radius:10px;background:rgba(255,255,255,.06);box-shadow:inset 0 -3px 0 ${p.accent}"><div style="${NUM};font-size:40px;font-weight:900">${esc(r.value)}</div><div style="font:800 12px 'Segoe UI',Arial;letter-spacing:.16em;color:rgba(255,255,255,.6);text-transform:uppercase">${esc(r.label)}</div></div>`).join("")}</div>
+      ${d.facts.map((f) => `<div style="font:600 18px 'Segoe UI',Arial;color:rgba(255,255,255,.85)">▸ ${esc(f)}</div>`).join("")}
+    </div>
+  </div>`;
+  return { html, width: W, height: H };
+}
+
+function adBox(): DesignOutput {
+  const W = 400;
+  const H = 560;
+  const inner = adImage
+    ? `<img src="${esc(adImage.src)}" alt="" style="width:${W}px;height:${H - 34}px;object-fit:cover;display:block" />`
+    : `<div style="height:${H - 34}px;display:grid;place-items:center;text-align:center;padding:24px;${NUM};font-size:30px;font-weight:900;color:rgba(255,255,255,.85)">TU MARCA<br/>AQUÍ<div style="font:600 18px 'Segoe UI',Arial;color:rgba(255,255,255,.55);margin-top:10px">Espacio publicitario</div></div>`;
+  return { html: `<div class="nx" style="width:${W}px;height:${H}px;border-radius:14px;overflow:hidden;background:${SURFACE};box-shadow:0 20px 50px rgba(0,0,0,.6),inset 0 0 0 2px rgba(255,255,255,.18)">
+    <div style="height:34px;display:flex;align-items:center;justify-content:center;font:800 14px 'Segoe UI',Arial;letter-spacing:.3em;color:rgba(255,255,255,.7);background:rgba(255,255,255,.06)">PUBLICIDAD</div>${inner}</div>`, width: W, height: H };
+}
+
+function recap(): DesignOutput {
+  const W = 1380;
+  const H = 770;
+  const s = recapSlide;
+  if (!s) return { html: `<div class="nx" style="width:${W}px;height:${H}px;display:grid;place-items:center;color:rgba(255,255,255,.7);${FONT_TXT};font-size:30px;background:${SURFACE};border-radius:16px">Programa automático: elige la jornada y pulsa ▶</div>`, width: W, height: H };
+  const accent = RECAP_ACCENT[s.league ?? ""] ?? "#facc15";
+  const logo = (url?: string) => (url ? recapLogos[url] : undefined);
+  const crest = (t: RecapMatch["home"], size: number) => multiCrest(logo(t.logo), t.short || t.name, size);
+  const title = (text: string) => `<div style="font:900 22px 'Segoe UI',Arial;letter-spacing:.28em;text-transform:uppercase;color:${accent}">${esc(text)}</div>`;
+  const header = `<div style="height:64px;display:flex;align-items:center;gap:16px;padding:0 34px;border-bottom:2px solid ${accent};background:linear-gradient(90deg,${accent}22,transparent)">
+    <span style="${NUM};font-size:24px;font-weight:900;letter-spacing:.1em">⚡ NEXUS</span>
+    <span style="font:800 18px 'Segoe UI',Arial;letter-spacing:.22em;color:rgba(255,255,255,.75)">RESUMEN DE LA JORNADA</span>
+    <span style="margin-left:auto;font:800 18px 'Segoe UI',Arial;letter-spacing:.12em;color:${accent}">${esc(s.leagueName ?? "")}</span>
+    ${recapStep ? `<span style="font:700 15px 'Segoe UI',Arial;color:rgba(255,255,255,.5)">${esc(recapStep)}</span>` : ""}
+  </div>`;
+  const row = (m: RecapMatch, big = false) => `<div style="display:flex;align-items:center;gap:14px;padding:${big ? 14 : 9}px 22px;border-radius:10px;background:rgba(255,255,255,.05)">
+      ${crest(m.home, big ? 46 : 34)}<span style="flex:1;text-align:right;${NUM};font-size:${big ? 28 : 22}px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(m.home.name)}</span>
+      <span style="min-width:${big ? 120 : 96}px;text-align:center;${NUM};font-size:${big ? 36 : 28}px;font-weight:900;background:${accent};color:${onColor(accent)};border-radius:8px;padding:2px 10px">${m.home.score}-${m.away.score}</span>
+      <span style="flex:1;${NUM};font-size:${big ? 28 : 22}px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(m.away.name)}</span>${crest(m.away, big ? 46 : 34)}
+    </div>`;
+  let body = "";
+  const m = s.match;
+  if (s.kind === "intro" || s.kind === "outro") {
+    const list = (s.matches ?? []).slice(0, 6);
+    body = `<div style="padding:34px 60px;display:flex;flex-direction:column;gap:16px">
+      ${title(s.kind === "intro" ? "Bienvenidos" : "Cierre")}
+      <div style="${NUM};font-size:64px;font-weight:900;line-height:1">${esc(s.title ?? "")}</div>
+      ${(s.lines ?? []).map((l) => `<div style="font:600 26px 'Segoe UI',Arial;color:rgba(255,255,255,.85)">${esc(l)}</div>`).join("")}
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px">${list.map((x) => row(x)).join("")}</div>
+    </div>`;
+  } else if (s.kind === "league") {
+    const list = (s.matches ?? []).slice(0, 8);
+    body = `<div style="padding:30px 60px;display:flex;flex-direction:column;gap:12px">
+      ${title("Ahora")}
+      <div style="${NUM};font-size:70px;font-weight:900;line-height:1;color:#fff;text-shadow:0 0 30px ${accent}88">${esc(s.leagueName ?? "")}</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px">${list.map((x) => row(x)).join("")}</div>
+    </div>`;
+  } else if (m && s.kind === "result") {
+    const side = (t: RecapMatch["home"], goals: RecapMatch["goals"]["home"]) => `<div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:14px">
+        ${crest(t, 190)}
+        <div style="${NUM};font-size:46px;font-weight:900;text-align:center;line-height:1.05">${esc(t.name)}</div>
+        <div style="font:600 21px 'Segoe UI',Arial;color:rgba(255,255,255,.8);text-align:center;min-height:30px">${goals.map((g) => `⚽ ${esc(g.player.split(" ").slice(-1)[0])} ${esc(g.minute)}${g.kind === "penalty" ? " (p)" : g.kind === "own" ? " (e.c.)" : ""}`).join("&#160;&#160; ")}</div>
+      </div>`;
+    body = `<div style="padding:30px 50px 0;display:flex;flex-direction:column;align-items:center">
+      ${title("Final")}
+      <div style="display:flex;align-items:center;width:100%;margin-top:18px">
+        ${side(m.home, m.goals.home)}
+        <div style="${NUM};font-size:150px;font-weight:900;line-height:1;padding:0 30px;color:#fff;text-shadow:0 0 40px ${accent}">${m.home.score}<span style="color:${accent}">-</span>${m.away.score}</div>
+        ${side(m.away, m.goals.away)}
+      </div>
+      <div style="margin-top:26px;padding:14px 30px;border-radius:12px;background:${accent};color:${onColor(accent)};${NUM};font-size:34px;font-weight:900;text-align:center">${esc(m.headline)}</div>
+    </div>`;
+  } else if (m && s.kind === "stats") {
+    const visible = (c: string | undefined, fallback: string) => (c && luminance(c) > 0.12 ? c : fallback);
+    const hc = visible(m.home.color, accent);
+    const ac = visible(m.away.color === m.home.color ? undefined : m.away.color, "#e5e7eb");
+    const bars = m.stats.slice(0, 6).map((st) => {
+      const total = st.home + st.away || 1;
+      const hp = Math.round((st.home / total) * 100);
+      return `<div style="display:grid;grid-template-columns:90px 1fr 90px;align-items:center;gap:18px">
+        <span style="${NUM};font-size:34px;font-weight:900;text-align:right">${st.home}${st.percent ? "%" : ""}</span>
+        <div><div style="font:800 17px 'Segoe UI',Arial;letter-spacing:.2em;text-transform:uppercase;text-align:center;color:rgba(255,255,255,.7);margin-bottom:6px">${esc(st.label)}</div>
+          <div style="display:flex;height:14px;border-radius:7px;overflow:hidden;background:rgba(255,255,255,.1)"><div style="width:${hp}%;background:${hc}"></div><div style="flex:1;background:${ac}"></div></div></div>
+        <span style="${NUM};font-size:34px;font-weight:900">${st.away}${st.percent ? "%" : ""}</span>
+      </div>`;
+    }).join("");
+    body = `<div style="padding:24px 60px;display:flex;flex-direction:column;gap:16px">
+      ${row(m, true)}
+      ${title("Estadísticas")}
+      <div style="display:flex;flex-direction:column;gap:16px">${bars}</div>
+    </div>`;
+  } else if (m && (s.kind === "analysis" || s.kind === "impact")) {
+    const lines = (s.lines ?? []).map((l) => `<div style="display:flex;gap:16px;align-items:flex-start;font:600 30px/1.3 'Segoe UI',Arial"><span style="color:${accent};font-weight:900">▸</span><span>${esc(l)}</span></div>`).join("");
+    const table = s.kind === "impact" && m.table.length ? (() => {
+      const ids = new Set([m.home.id, m.away.id]);
+      const idx = m.table.map((r, i) => (ids.has(r.teamId) ? i : -1)).filter((i) => i >= 0);
+      const pick = new Set<number>([0, 1, 2]);
+      idx.forEach((i) => { pick.add(i - 1); pick.add(i); pick.add(i + 1); });
+      const rows = [...pick].filter((i) => i >= 0 && i < m.table.length).sort((a, b) => a - b).slice(0, 9).map((i) => m.table[i]);
+      return `<div style="width:470px;flex-shrink:0;border-radius:12px;overflow:hidden;background:rgba(255,255,255,.04)">
+        <div style="padding:10px 18px;font:800 16px 'Segoe UI',Arial;letter-spacing:.2em;color:${accent};text-transform:uppercase">${esc(m.tableName ?? `Tabla · ${s.leagueName ?? ""}`)}</div>
+        ${rows.map((r) => `<div style="display:grid;grid-template-columns:44px 1fr 60px 60px;align-items:center;padding:7px 18px;${ids.has(r.teamId) ? `background:${accent};color:${onColor(accent)};font-weight:900;` : "border-top:1px solid rgba(255,255,255,.06);"}${NUM};font-size:22px">
+          <span>${r.pos}</span><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(r.team)}</span><span style="text-align:right;opacity:.7">${r.played}</span><span style="text-align:right;font-weight:900">${r.points}</span></div>`).join("")}
+      </div>`;
+    })() : "";
+    body = `<div style="padding:24px 50px;display:flex;flex-direction:column;gap:18px">
+      ${row(m, true)}
+      ${title(s.kind === "analysis" ? "Análisis" : "Así queda la tabla")}
+      <div style="display:flex;gap:34px;align-items:flex-start"><div style="flex:1;display:flex;flex-direction:column;gap:18px">${lines}</div>${table}</div>
+    </div>`;
+  }
+  if (s.kind === "numbers" && s.numbers) {
+    const n = s.numbers;
+    const tile = (label: string, value: string) => `<div style="flex:1;padding:16px 20px;border-radius:12px;background:rgba(255,255,255,.05);box-shadow:inset 0 -3px 0 ${accent}">
+      <div style="${NUM};font-size:58px;font-weight:900;line-height:1">${esc(value)}</div><div style="font:800 15px 'Segoe UI',Arial;letter-spacing:.2em;color:rgba(255,255,255,.6);text-transform:uppercase;margin-top:6px">${esc(label)}</div></div>`;
+    const total = Math.max(1, n.homeWins + n.draws + n.awayWins);
+    const seg = (v: number, color: string, label: string) => (v ? `<div style="width:${(v / total) * 100}%;background:${color};display:flex;align-items:center;justify-content:center;${NUM};font-size:22px;font-weight:900;color:${onColor(color)}">${v} ${label}</div>` : "");
+    const maxGoals = Math.max(1, ...n.byLeague.map((l) => l.goals));
+    const bars = n.byLeague.map((l) => `<div style="display:grid;grid-template-columns:190px 1fr 60px;align-items:center;gap:12px">
+      <span style="font:700 19px 'Segoe UI',Arial;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(l.name)}</span>
+      <div style="height:24px;border-radius:6px;background:rgba(255,255,255,.06);overflow:hidden"><div style="height:100%;width:${(l.goals / maxGoals) * 100}%;background:linear-gradient(90deg,${accent},${accent}88)"></div></div>
+      <span style="${NUM};font-size:24px;font-weight:900;text-align:right">${l.goals}</span></div>`).join("");
+    const scorers = n.scorers.map((p, i) => `<div style="display:flex;align-items:center;gap:12px;padding:8px 14px;border-radius:8px;background:${i === 0 ? accent : "rgba(255,255,255,.05)"};color:${i === 0 ? onColor(accent) : "#fff"}">
+      <span style="${NUM};font-size:26px;font-weight:900;width:34px">${p.goals}</span><span style="flex:1;min-width:0"><b style="font:800 20px 'Segoe UI',Arial">${esc(p.player)}</b><br/><span style="font:600 15px 'Segoe UI',Arial;opacity:.7">${esc(p.team)}</span></span>⚽</div>`).join("");
+    body = `<div style="padding:24px 44px;display:grid;grid-template-columns:1fr 400px;gap:30px">
+      <div style="display:flex;flex-direction:column;gap:18px">
+        ${title("La jornada en números")}
+        <div style="display:flex;gap:14px">${tile("partidos", String(n.matches))}${tile("goles", String(n.goals))}${tile("goles por partido", (n.goals / Math.max(1, n.matches)).toFixed(1))}</div>
+        <div><div style="font:800 15px 'Segoe UI',Arial;letter-spacing:.2em;color:rgba(255,255,255,.6);margin-bottom:8px">¿QUIÉN GANÓ MÁS?</div>
+          <div style="display:flex;height:46px;border-radius:10px;overflow:hidden">${seg(n.homeWins, accent, "local")}${seg(n.draws, "#6b7280", "empate")}${seg(n.awayWins, "#e5e7eb", "visita")}</div></div>
+        <div style="display:flex;flex-direction:column;gap:10px"><div style="font:800 15px 'Segoe UI',Arial;letter-spacing:.2em;color:rgba(255,255,255,.6)">GOLES POR LIGA</div>${bars}</div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:10px">${title("Goleadores")}${scorers || `<div style="opacity:.6;font:600 20px 'Segoe UI',Arial">Sin goles registrados</div>`}</div>
+    </div>`;
+  } else if (s.kind === "parlays" && s.parlays) {
+    const money = (v: number) => `$${Math.round(v).toLocaleString("es-CO")}`;
+    const card = (pl: NonNullable<RecapSlide["parlays"]>[number], hot: boolean) => `<div style="flex:1;border-radius:14px;overflow:hidden;background:rgba(255,255,255,.05);box-shadow:inset 0 0 0 2px ${hot ? "#ff3b3b" : accent}">
+      <div style="padding:12px 20px;display:flex;align-items:center;gap:10px;background:${hot ? "#ff3b3b" : accent};color:${onColor(hot ? "#ff3b3b" : accent)};${NUM};font-size:28px;font-weight:900">${hot ? "💣" : "✅"} ${esc(pl.name.toUpperCase())}<span style="margin-left:auto">x${pl.odds.toFixed(2)}</span></div>
+      <div style="padding:14px 20px;display:flex;flex-direction:column;gap:10px">${pl.picks.map((p) => `<div style="display:flex;align-items:center;gap:12px">
+        <span style="color:#22c55e;font-size:24px">✔</span><span style="flex:1;min-width:0"><b style="font:800 21px 'Segoe UI',Arial">${esc(p.pick)}</b><br/><span style="font:600 16px 'Segoe UI',Arial;opacity:.65">${esc(p.match)}</span></span>
+        <span style="${NUM};font-size:26px;font-weight:900">${p.odds.toFixed(2)}</span></div>`).join("")}</div>
+      <div style="margin:0 20px 16px;padding:12px 16px;border-radius:10px;background:rgba(0,0,0,.35);font:700 21px 'Segoe UI',Arial">Con $10.000 pagaba <b style="${NUM};font-size:30px;color:${hot ? "#ff6b6b" : accent}">${money(10000 * pl.odds)}</b></div>
+    </div>`;
+    const top = (s.picks ?? []).slice(0, 4).map((p) => `<span style="padding:6px 12px;border-radius:999px;background:rgba(255,255,255,.07);font:700 17px 'Segoe UI',Arial">${esc(p.pick)} · <b style="color:${accent}">${p.odds.toFixed(2)}</b></span>`).join("");
+    body = `<div style="padding:22px 44px;display:flex;flex-direction:column;gap:16px">
+      ${title("Los parleys ganadores de la jornada")}
+      <div style="display:flex;gap:22px">${s.parlays.map((pl) => card(pl, pl.name === "Parley bomba")).join("")}</div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><span style="font:800 15px 'Segoe UI',Arial;letter-spacing:.2em;color:rgba(255,255,255,.6)">LOS QUE MÁS PAGARON:</span>${top}</div>
+      <div style="font:600 14px 'Segoe UI',Arial;color:rgba(255,255,255,.45)">Cuotas de referencia previas al partido (${esc(s.parlays[0]?.picks[0] ? "DraftKings vía ESPN" : "")}). +18 · Juega con responsabilidad.</div>
+    </div>`;
+  }
+  const html = `<div class="nx" style="width:${W}px;height:${H}px;color:#fff;${FONT_TXT};background:linear-gradient(160deg,rgba(10,12,18,.985),rgba(4,5,8,.985));border-radius:16px;overflow:hidden;box-shadow:0 30px 80px rgba(0,0,0,.6),inset 0 0 0 2px ${accent}55">${header}${body}</div>`;
+  return { html, width: W, height: H };
+}
+
+function cinta(p: Palette): DesignOutput {
+  const per = 4;
+  const scorePages = Math.ceil(multiScores.length / per);
+  const facts = [...cintaExtra, ...cintaFacts];
+  const pages = scorePages + facts.length;
+  const page = pages ? cintaPage % pages : 0;
+  const item = (m: MultiScore) => {
+    const live = m.status === "live" || m.status === "halftime";
+    const score = m.homeScore === null ? `<span style="font:700 20px 'Segoe UI',Arial;color:rgba(255,255,255,.7)">${esc(m.detail)}</span>`
+      : `<span style="${NUM};font-size:30px;font-weight:900;padding:0 10px">${m.homeScore}-${m.awayScore}</span>`;
+    return `<div style="flex:1;min-width:0;display:flex;align-items:center;justify-content:center;gap:10px;border-left:1px solid rgba(255,255,255,.12);padding:0 14px">
+      ${multiCrest(m.homeLogo, m.home, 34)}<span style="${NUM};font-size:22px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:150px">${esc(m.homeShort || m.home)}</span>
+      ${score}
+      <span style="${NUM};font-size:22px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:150px">${esc(m.awayShort || m.away)}</span>${multiCrest(m.awayLogo, m.away, 34)}
+      ${m.homeScore !== null ? `<span style="font:800 15px 'Segoe UI',Arial;color:${live ? "#ff6b6b" : "rgba(255,255,255,.6)"}">${esc(m.detail)}</span>` : ""}
+    </div>`;
+  };
+  let body: string;
+  let label = "EN VIVO";
+  if (!pages) body = `<div style="flex:1;padding:0 24px;font:600 22px 'Segoe UI',Arial;color:rgba(255,255,255,.75)">NEXUS · Fútbol en vivo</div>`;
+  else if (page < scorePages) body = multiScores.slice(page * per, page * per + per).map(item).join("");
+  else {
+    const i = page - scorePages;
+    const own = i < cintaExtra.length;
+    label = own ? "NEXUS" : "DATO";
+    body = `<div style="flex:1;min-width:0;padding:0 24px;font:600 24px 'Segoe UI',Arial;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${own ? "📣" : "📊"} ${esc(facts[i])}</div>`;
+  }
+  const html = `<div class="nx" style="width:1920px;height:64px;display:flex;align-items:center;color:#fff;${FONT_TXT};background:${SURFACE};box-shadow:0 -2px 0 ${p.accent}">
+    <div style="height:64px;width:210px;flex-shrink:0;display:flex;align-items:center;justify-content:center;gap:10px;background:${p.accent};color:${onColor(p.accent)};${NUM};font-size:24px;font-weight:900;letter-spacing:.12em">${label === "EN VIVO" ? `<i style="width:10px;height:10px;border-radius:50%;background:#ff3b3b;display:inline-block"></i>` : ""}${label}</div>
+    <div style="flex:1;min-width:0;height:64px;display:flex;align-items:center">${body}</div>
+    <div style="width:150px;flex-shrink:0;text-align:center;${NUM};font-size:22px;font-weight:900;letter-spacing:.06em;color:${p.accent}">⚡ NEXUS</div>
+  </div>`;
+  return { html, width: 1920, height: 64 };
 }
 
 function datoCard(p: Palette, title: string, subtitle: string): DesignOutput {
@@ -794,6 +1213,17 @@ function renderBase(variant: GraphicVariant, match: FootballScoreboard, title: s
     case "dato": return datoCard(p, title, subtitle);
     case "pro": return proBoard(match, p);
     case "goal-pro": return goalPro(p);
+    case "cinta": return cinta(p);
+    case "recap": return recap();
+    case "ad": return adBox();
+    case "sub": return subCard(graphicData.get(title) as SubCard | undefined, p);
+    case "card": return bookingCard(graphicData.get(title) as BookingCard | undefined, p);
+    case "timeline": return timelineBar(graphicData.get(title) as Timeline | undefined, p);
+    case "duel": return duelBoard(graphicData.get(title) as Duel | undefined, p);
+    case "poll-result": return pollResultBoard(graphicData.get(title) as PollResult | undefined, p);
+    case "standings": return standingsBoard(graphicData.get(title) as StandingsData | undefined, p);
+    case "result-card": return resultBoard(graphicData.get(title) as ResultCard | undefined, p);
+    case "player": return playerBoard(graphicData.get(title) as PlayerCard | undefined, p);
     default: return elite(match, p);
   }
 }
@@ -817,6 +1247,17 @@ export const FOOTBALL_VARIANT_LABEL: Record<string, string> = {
   dato: "Dato grande",
   pro: "Marcador Pro (por competición)",
   "goal-pro": "Gol (tarjeta completa)",
+  cinta: "Cinta de datos (abajo)",
+  recap: "Programa automático (resumen)",
+  ad: "Publicidad (imagen)",
+  sub: "Cambio",
+  card: "Tarjeta",
+  timeline: "Línea de tiempo",
+  duel: "Duelo de jugadores",
+  "poll-result": "Resultado del debate",
+  standings: "Tabla de posiciones",
+  "result-card": "Resultado (descanso / final)",
+  player: "Jugador destacado",
 };
 
 export function footballDesignDocument(design: DesignOutput, position: { x: number; y: number }, scale: number): string {

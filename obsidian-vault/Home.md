@@ -22,6 +22,7 @@ Vault de documentación para **[cronos-news-platform](https://github.com/danibus
   - [[Master (producción)]]
   - [[Feature - Social Media Studio v2]]
   - [[Vercel - Fix CVE RSC]]
+- 🕸️ [[Mapa del código]] — el grafo del código: 169 módulos conectados por sus imports reales
 - 🏗️ Arquitectura
   - [[Stack Técnico]]
   - [[Estructura del Proyecto]]

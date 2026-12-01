@@ -1,10 +1,10 @@
 -- ============================================================================
 -- 2026-11-24 (d) · CRONOS public-schema access lockdown
 --
--- STATUS: REVIEW DRAFT. This file is committed only to the feature branch.
--- It is NOT executed by GitHub Actions or Vercel.
--- DO NOT run against production until the owner has reviewed the full SQL and
--- confirmed the intended rollout window.
+-- STATUS: APPROVED by the owner on 2026-11-30 (pre-apply audit: anon key could
+-- read unpublished `artifacts` and `discovery_items`). Not executed by GitHub
+-- Actions or Vercel: run it manually in the Supabase SQL editor, then run
+-- 20261130_security_lockdown_addendum.sql, then the POST-APPLY checks below.
 --
 -- Live-schema baseline checked against NEWS_DEPORT (mxvdnfaeqjifnxqmxbri):
 --   * 39 public tables; match_results was the only public table with RLS off.

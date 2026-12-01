@@ -11,8 +11,7 @@ tags:
 El spec de producto pedía evaluar Canvas 2D / Remotion / WebCodecs / FFmpeg
 "desde cero" antes de extender el editor audiovisual. Al inspeccionar el
 código encontré que **esa decisión ya está tomada e implementada** — no en
-este repo, sino en LAB (`Desktop/RPA_NEWS_SCRIPT`, ver [[LAB - Local
-Editorial Lab]]), y el backend de este workspace ya la consume. Documento
+este repo, sino en LAB (`Desktop/RPA_NEWS_SCRIPT`, ver [[LAB - Local Editorial Lab]]), y el backend de este workspace ya la consume. Documento
 acá la ratificación de esa decisión y el conflicto real que sí hay que
 resolver: dos motores de render compitiendo dentro de `cronos-news-platform`.
 
@@ -72,8 +71,7 @@ explícitamente como legada ("reused as-is, not rebuilt"). Pero:
 - **No se construye Timeline core (P7) sobre esta base.** El Timeline de
   CRONOS debe modelar planes declarativos (como `sequence.json`/
   `animation_plan.json` de LAB), no estado de canvas en vivo.
-  `Composition.content.shots` (agregado en P4, ver [[CRONOS - Domain
-  Language Alignment]]) ya sigue ese patrón — es la base correcta para
+  `Composition.content.shots` (agregado en P4, ver [[CRONOS - Domain Language Alignment]]) ya sigue ese patrón — es la base correcta para
   extender, no el compositor de canvas.
 - **Se retira en cuanto la Distribution/Publish de este workspace pueda
   publicar directamente `final_asset_ref`** (el mp4 que LAB ya produce) sin

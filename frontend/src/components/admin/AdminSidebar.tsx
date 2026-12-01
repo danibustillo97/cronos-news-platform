@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import {
-    LayoutDashboard, Tags, Film, Radio, Globe, Compass, Sliders, Megaphone, RadioTower, LogOut,
+    LayoutDashboard, Tags, Film, Radio, Globe, Compass, Sliders, Megaphone, RadioTower, LogOut, Users,
 } from "lucide-react";
 import Link from "next/link";
 import { motion, AnimatePresence } from "framer-motion";
@@ -29,6 +29,7 @@ const ITEMS = [
     { id: "tags_seo",     label: "SEO",            icon: Tags },
     { id: "providers",    label: "Providers",      icon: Sliders },
     { id: "ads",          label: "Publicidad",     icon: Megaphone },
+    { id: "community",    label: "Comunidad",      icon: Users },
 ];
 
 export default function AdminSidebar({ activeView, setActiveView, onLogout, mobileOpen = false, onMobileClose }: AdminSidebarProps) {

@@ -1,3 +1,5 @@
+import { drawPresenter } from "./presenterLayer";
+import { SET_RECTS, type SetLayout } from "./football/virtualSets";
 import type { BroadcastGraphic, BroadcastMode, FootballScoreboard, GraphicVariant } from "./graphicExport";
 import type { CropRect } from "./CropEditor";
 import { drawMotion, entryElapsed, motionFor } from "./football/motion";
@@ -7,7 +9,7 @@ import { getDesignImage } from "./football/raster";
 // Draws Preview and Program: sources, layouts, graphics and transitions on a 1920×1080 canvas.
 
 export type InputKind = "camera" | "screen" | "video" | "image" | "audio";
-export type SceneLayout = "auto" | "single" | "split" | "triple" | "pip";
+export type SceneLayout = "auto" | "single" | "split" | "triple" | "pip" | "set-left" | "set-center" | "set-duo" | "set-desk" | "set-wall" | "set-arena" | "set-show";
 export type TransitionMode = "cut" | "fade" | "wipe" | "dip";
 
 export interface BroadcastInput {
@@ -66,7 +68,7 @@ export function footballDesignFor(graphic: BroadcastGraphic): DesignOutput {
   const seconds = !bound && liveFootballMatch ? liveClock() : source.clockSeconds;
   const variant = footballDefaultVariant(graphic);
   const cached = designCache.get(graphic.id);
-  const multi = variant === "multi" || variant === "poll" || variant === "goal-pro" ? getMultiVersion() : 0;
+  const multi = variant === "multi" || variant === "poll" || variant === "goal-pro" || variant === "cinta" || variant === "recap" || variant === "ad" || variant === "sub" || variant === "card" || variant === "timeline" || variant === "duel" || variant === "poll-result" || variant === "standings" || variant === "result-card" || variant === "player" ? getMultiVersion() : 0;
   if (cached && cached.source === source && cached.seconds === seconds && cached.variant === variant && cached.multi === multi
     && cached.title === graphic.title && cached.subtitle === graphic.subtitle && cached.style === graphic.style) {
     return cached.design;
@@ -97,17 +99,24 @@ export const isFootballDesign = (graphic: BroadcastGraphic) => graphic.mode === 
 
 const footballLogoCache = new Map<string, HTMLImageElement>();
 
+// Live canvases drawn as sources (e.g. the AI program's Virtual Studio): the compositor copies
+// their current frame every tick, so they behave like a camera without any capture/encode.
+const liveSources = new Map<string, HTMLCanvasElement>();
+export function setLiveSource(id: string, canvas: HTMLCanvasElement | null) {
+  if (canvas) liveSources.set(id, canvas); else liveSources.delete(id);
+}
+
 function drawCover(
   context: CanvasRenderingContext2D,
-  media: HTMLVideoElement | HTMLImageElement,
+  media: HTMLVideoElement | HTMLImageElement | HTMLCanvasElement,
   x: number,
   y: number,
   width: number,
   height: number,
   crop?: CropRect,
 ) {
-  const mediaWidth = media instanceof HTMLVideoElement ? media.videoWidth : media.naturalWidth;
-  const mediaHeight = media instanceof HTMLVideoElement ? media.videoHeight : media.naturalHeight;
+  const mediaWidth = media instanceof HTMLVideoElement ? media.videoWidth : media instanceof HTMLCanvasElement ? media.width : media.naturalWidth;
+  const mediaHeight = media instanceof HTMLVideoElement ? media.videoHeight : media instanceof HTMLCanvasElement ? media.height : media.naturalHeight;
   if (!mediaWidth || !mediaHeight) return;
   context.imageSmoothingEnabled = true;
   context.imageSmoothingQuality = "high";
@@ -159,9 +168,12 @@ export function drawScene(
       : scene.layout === "triple" ? allVisibleInputs.slice(0, 3)
       : allVisibleInputs;
 
-  const drawInput = (input: BroadcastInput, x: number, y: number, cellWidth: number, cellHeight: number) => {
+  const drawInput = (input: BroadcastInput, x: number, y: number, cellWidth: number, cellHeight: number, label = true) => {
     const video = videoElements.get(input.id);
-    if (input.kind === "image") {
+    const live = liveSources.get(input.id);
+    if (live) {
+      drawCover(context, live, x, y, cellWidth, cellHeight, input.crop);
+    } else if (input.kind === "image") {
       const image = imageElements.get(input.id);
       if (image?.complete) drawCover(context, image, x, y, cellWidth, cellHeight, input.crop);
     } else if (video) {
@@ -174,6 +186,7 @@ export function drawScene(
       context.textAlign = "center";
       context.fillText("ESPERANDO SEÑAL", x + cellWidth / 2, y + cellHeight / 2, cellWidth - 60);
     }
+    if (!label) return;
     context.fillStyle = "rgba(0,0,0,.58)";
     context.fillRect(x + 16, y + cellHeight - 66, Math.min(520, input.name.length * 27 + 44), 48);
     context.fillStyle = "#fff";
@@ -184,8 +197,9 @@ export function drawScene(
 
   const backdrop = scene.backgroundId ? inputs.find((input) => input.id === scene.backgroundId) : undefined;
   if (backdrop) {
-    const media = backdrop.kind === "image" ? imageElements.get(backdrop.id) : videoElements.get(backdrop.id);
-    if (media && (media instanceof HTMLVideoElement || media.complete)) drawCover(context, media, 0, 0, width, height);
+    const live = liveSources.get(backdrop.id);
+    const media = live ?? (backdrop.kind === "image" ? imageElements.get(backdrop.id) : videoElements.get(backdrop.id));
+    if (media && (!(media instanceof HTMLImageElement) || media.complete)) drawCover(context, media, 0, 0, width, height);
   }
 
   if (visibleInputs.length === 0) {
@@ -218,6 +232,12 @@ export function drawScene(
       context.fillText("F Ú T B O L   E N   V I V O", width / 2, height / 2 + height * 0.07);
       context.textBaseline = "alphabetic";
     }
+  } else if (scene.layout && scene.layout.startsWith("set-") && SET_RECTS[scene.layout as SetLayout]) {
+    // Virtual set: cameras exactly inside the frames of the studio background, no name labels.
+    SET_RECTS[scene.layout as SetLayout].forEach((r, index) => {
+      const input = visibleInputs[index];
+      if (input) drawInput(input, r.x * width, r.y * height, r.w * width, r.h * height, false);
+    });
   } else if (scene.layout === "pip" && visibleInputs.length > 1) {
     drawInput(visibleInputs[0], 0, 0, width, height);
     const insetWidth = Math.round(width * 0.3);
@@ -241,6 +261,9 @@ export function drawScene(
       drawInput(input, x, y, cellWidth, cellHeight);
     });
   }
+
+  // Presenter (Noris, Phase 4): between the studio and the graphics, only when a real model is registered.
+  drawPresenter(context, width, height, surface);
 
   if (!graphics.length) {
     context.restore();

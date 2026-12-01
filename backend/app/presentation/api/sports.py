@@ -9,11 +9,12 @@ from __future__ import annotations
 # repository, because there's no business state of ours involved.
 
 import asyncio
-from datetime import datetime
-from zoneinfo import ZoneInfo
+from datetime import date as Date, datetime
 
 import httpx
 from fastapi import APIRouter, HTTPException, Query, Response
+
+from app.domain.football.match_status import belongs_to_today, bogota_today, espn_dates, legacy_bucket, normalize_status
 
 from app.domain.football.formats import format_for, group_label
 
@@ -55,34 +56,39 @@ _STANDINGS_TABS = [
 ]
 
 
-def _status_bucket(state: str) -> str:
-    if state == "in":
-        return "live"
-    if state == "post":
-        return "finished"
-    return "scheduled"
 
-
-async def _fetch_league_scoreboard(
-    client: httpx.AsyncClient, league: str, date_key: str | None = None
-) -> list[dict]:
+async def _fetch_league_day(client: httpx.AsyncClient, league: str, day: str) -> list[dict]:
     try:
-        params = {"dates": date_key} if date_key else None
-        res = await client.get(f"{_ESPN_BASE}/{league}/scoreboard", params=params, timeout=8.0)
+        res = await client.get(f"{_ESPN_BASE}/{league}/scoreboard", params={"dates": day}, timeout=8.0)
         res.raise_for_status()
-        data = res.json()
+        return res.json().get("events", []) or []
     except Exception:
         return []
 
+
+async def _fetch_league_scoreboard(client: httpx.AsyncClient, league: str, day: Date | None = None) -> list[dict]:
+    """Matches of a Colombia day (today by default, plus any still being played since the night before), with their real state.
+
+    Before: ESPN's date-less scoreboard returned its "current round", mixing yesterday's and older games.
+    """
+    today = day or bogota_today()
+    days = await asyncio.gather(*(_fetch_league_day(client, league, d) for d in espn_dates(today)))
+    seen: set[str] = set()
+    events = [e for day in days for e in day if str(e.get("id")) not in seen and not seen.add(str(e.get("id")))]
+
     matches = []
-    for event in data.get("events", []):
+    for event in events:
         competition = (event.get("competitions") or [{}])[0]
         competitors = competition.get("competitors") or []
         home = next((c for c in competitors if c.get("homeAway") == "home"), None)
         away = next((c for c in competitors if c.get("homeAway") == "away"), None)
         if not home or not away:
             continue
-        status = event.get("status", {}).get("type", {})
+        status_obj = event.get("status", {}) or {}
+        status = status_obj.get("type", {}) or {}
+        state = normalize_status(status)
+        if not belongs_to_today(state, event.get("date"), today):
+            continue
         matches.append({
             "id": event.get("id"),
             "league": league,
@@ -93,8 +99,11 @@ async def _fetch_league_scoreboard(
             "awayLogo": away.get("team", {}).get("logo"),
             "homeScore": int(home.get("score") or 0),
             "awayScore": int(away.get("score") or 0),
-            "status": _status_bucket(status.get("state", "")),
+            "status": legacy_bucket(state),
             "statusDetail": status.get("shortDetail", ""),
+            "matchState": state,
+            "statusName": status.get("name", ""),
+            "clock": status_obj.get("displayClock", ""),
             "date": event.get("date"),
             "venue": (competition.get("venue") or {}).get("fullName"),
         })
@@ -105,7 +114,7 @@ async def _fetch_league_scoreboard(
 async def get_scoreboard(leagues: str = Query(",".join(_DEFAULT_SCOREBOARD_LEAGUES))) -> list[dict]:
     league_list = [l.strip() for l in leagues.split(",") if l.strip()]
     async with httpx.AsyncClient() as client:
-        results = [await _fetch_league_scoreboard(client, league) for league in league_list]
+        results = await asyncio.gather(*(_fetch_league_scoreboard(client, league) for league in league_list))
 
     all_matches = [m for group in results for m in group]
     order = {"live": 0, "finished": 1, "scheduled": 2}
@@ -122,18 +131,17 @@ async def get_matchday(
     """Fixtures completos del día en Colombia para el Matchday Board."""
     if date:
         try:
-            datetime.strptime(date, "%Y%m%d")
+            day = datetime.strptime(date, "%Y%m%d").date()
         except ValueError as exc:
             raise HTTPException(status_code=422, detail="date must be a valid YYYYMMDD value") from exc
-        date_key = date
     else:
-        date_key = datetime.now(ZoneInfo("America/Bogota")).strftime("%Y%m%d")
+        day = bogota_today()
 
     response.headers["Cache-Control"] = "public, s-maxage=20, stale-while-revalidate=40"
 
     async with httpx.AsyncClient() as client:
         results = await asyncio.gather(
-            *(_fetch_league_scoreboard(client, league, date_key) for league in _MATCHDAY_LEAGUES)
+            *(_fetch_league_scoreboard(client, league, day) for league in _MATCHDAY_LEAGUES)
         )
 
     matches = [match for group in results for match in group]
@@ -200,3 +208,82 @@ def _table_rows(entries: list[dict]) -> list[dict]:
 @router.get("/standings/leagues")
 def list_standings_leagues() -> list[dict]:
     return [{"id": l, "name": LEAGUE_NAMES.get(l, l)} for l in _STANDINGS_TABS]
+
+
+# ── Team directory: crest + official colours ───────────────────────────────
+# Feeds the article visuals (lib/visual-engine/teams.ts): every chart that
+# names a club or national team wears its real crest and colours. ESPN's
+# own team pages expose them; we only reshape. Cached in-process (crests
+# and colours change once a season), so the portal pays one fetch per day.
+
+_TEAM_LEAGUES = [
+    # Order = priority on a name clash: Colombian clubs, then the big European
+    # leagues and national teams, then the rest ("Barcelona" is the Barça,
+    # not Barcelona SC; "Liverpool" is the English one).
+    "col.1", "esp.1", "eng.1", "ita.1", "ger.1", "fra.1", "uefa.champions",
+    "fifa.world", "fifa.worldq.conmebol", "conmebol.libertadores", "conmebol.sudamericana",
+    "arg.1", "bra.1", "mex.1", "usa.1", "por.1", "ned.1",
+]
+_TEAMS_TTL_SECONDS = 12 * 3600
+_teams_cache: dict[str, object] = {"at": 0.0, "rows": []}
+
+
+def _hex(value: object) -> str | None:
+    text = str(value or "").strip().lstrip("#")
+    return f"#{text.lower()}" if len(text) == 6 and all(c in "0123456789abcdefABCDEF" for c in text) else None
+
+
+def team_rows(payload: dict, league: str) -> list[dict]:
+    """ESPN /teams payload -> compact directory rows (teams without a crest are skipped)."""
+    rows = []
+    for league_block in (payload.get("sports") or [{}])[0].get("leagues") or []:
+        for item in league_block.get("teams") or []:
+            team = item.get("team") or {}
+            logos = team.get("logos") or []
+            default = next((l.get("href") for l in logos if "dark" not in (l.get("rel") or [])), None)
+            dark = next((l.get("href") for l in logos if "dark" in (l.get("rel") or [])), None)
+            if not team.get("id") or not (default or dark):
+                continue
+            rows.append({
+                "id": str(team["id"]),
+                "name": team.get("displayName") or team.get("name") or "",
+                "short": team.get("shortDisplayName") or "",
+                "abbr": team.get("abbreviation") or "",
+                "location": team.get("location") or "",
+                "logo": default or dark,
+                "logoDark": dark or default,
+                "color": _hex(team.get("color")),
+                "alt": _hex(team.get("alternateColor")),
+                "league": league,
+            })
+    return rows
+
+
+async def _fetch_teams(client: httpx.AsyncClient, league: str) -> list[dict]:
+    try:
+        res = await client.get(f"{_ESPN_BASE}/{league}/teams", timeout=8.0)
+        res.raise_for_status()
+        return team_rows(res.json(), league)
+    except Exception:
+        return []  # one league down never empties the directory
+
+
+@router.get("/teams")
+async def get_teams(response: Response) -> list[dict]:
+    now = datetime.now().timestamp()
+    rows = _teams_cache["rows"]
+    if not rows or now - float(_teams_cache["at"]) > _TEAMS_TTL_SECONDS:
+        async with httpx.AsyncClient() as client:
+            batches = await asyncio.gather(*(_fetch_teams(client, l) for l in _TEAM_LEAGUES))
+        seen: set[str] = set()
+        fresh = []
+        for batch in batches:
+            for row in batch:
+                if row["id"] not in seen:
+                    seen.add(row["id"])
+                    fresh.append(row)
+        if fresh:
+            _teams_cache.update(at=now, rows=fresh)
+            rows = fresh
+    response.headers["Cache-Control"] = "public, max-age=3600, stale-while-revalidate=86400"
+    return list(rows)  # type: ignore[arg-type]

@@ -1,5 +1,5 @@
 export type GraphicKind = "lower-third" | "scoreboard" | "ticker";
-export type GraphicVariant = "elite" | "compact" | "editorial" | "live" | "goal" | "lower" | "var" | "events" | "prematch" | "lineup-home" | "lineup-away" | "stats" | "multi" | "goal-alert" | "poll" | "dato" | "pro" | "goal-pro";
+export type GraphicVariant = "elite" | "compact" | "editorial" | "live" | "goal" | "lower" | "var" | "events" | "prematch" | "lineup-home" | "lineup-away" | "stats" | "multi" | "goal-alert" | "poll" | "dato" | "pro" | "goal-pro" | "cinta" | "recap" | "ad" | "sub" | "card" | "timeline" | "duel" | "poll-result" | "standings" | "result-card" | "player";
 export type BroadcastMode = "normal" | "football";
 
 export interface FootballTeamPlayer {
@@ -114,6 +114,8 @@ export interface BroadcastGraphic {
   matchRef?: { league: string; id: string };
   position?: { x: number; y: number };
   leavingAt?: number;
+  /** Prepared in Preview with a duration: it leaves by itself this many seconds after TAKE. */
+  autoOut?: number;
 }
 
 function safeColor(value: string | undefined, fallback: string): string {

@@ -21,8 +21,7 @@ Editorial/Narrative/Audio Direction involucrada.
 El roadmap describe P9 como "secuencia manual tipo Noris Viral". "Noris
 Viral" es uno de los valores de la enumeración `content_type` que pide el
 spec de producto (`news | history | documentary | opinion | data | story |
-social | Noris Viral`, ver el gap ya documentado en [[CRONOS - Domain
-Language Alignment]] P2) — no hay, más allá de ese nombre, una spec
+social | Noris Viral`, ver el gap ya documentado en [[CRONOS - Domain Language Alignment]] P2) — no hay, más allá de ese nombre, una spec
 estructural propia de qué formato tiene un "Noris Viral". Este pase
 implementa exactamente lo que el roadmap sí especifica sin ambigüedad —
 "secuencia manual" — y no inventa reglas específicas de Noris que nadie

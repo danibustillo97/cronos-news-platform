@@ -9,6 +9,7 @@ import { Loader2, MonitorUp, Radio, RefreshCw } from "lucide-react";
 import { COMPETITIONS } from "./competitions";
 import type { Fixture, FootballMatchController } from "./useFootballMatch";
 import { readMultiSelection, writeMultiSelection } from "./liveBoard";
+import { ORDER, groupLabel } from "./matchDays";
 
 const LEAGUES = COMPETITIONS.filter((c) => c.espn && c.id !== "mls");
 
@@ -16,20 +17,7 @@ function ymd(d: Date) {
   return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}`;
 }
 
-export function groupLabel(f: Fixture, now: Date): string {
-  if (f.state === "in") return "En vivo";
-  if (f.state === "post") return "Terminados";
-  const d = new Date(f.date);
-  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
-  const diff = Math.round((day(d) - day(now)) / 86400000);
-  if (diff <= 0) return "Hoy";
-  if (diff === 1) return "Mañana";
-  return d.toLocaleDateString("es-CO", { weekday: "long", day: "numeric", month: "short" });
-}
-
-const ORDER = (label: string) => (label === "En vivo" ? 0 : label === "Hoy" ? 1 : label === "Mañana" ? 2 : label === "Terminados" ? 9 : 3);
-
-export function MatchRail({ fm, onAirMatch }: { fm: FootballMatchController; onAirMatch: (ref: { league: string; id: string }, variant: "pro" | "lineups" | "stats") => void }) {
+export function MatchRail({ fm, onAirMatch, embedded = false }: { fm: FootballMatchController; onAirMatch: (ref: { league: string; id: string }, variant: "pro" | "lineups" | "stats") => void; embedded?: boolean }) {
   const [fixtures, setFixtures] = useState<(Fixture & { competitionId: string; competition: string })[] | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [reload, setReload] = useState(0);
@@ -61,8 +49,8 @@ export function MatchRail({ fm, onAirMatch }: { fm: FootballMatchController; onA
       map.set(label, [...(map.get(label) ?? []), f]);
     }
     return [...map.entries()]
-      .map(([label, list]) => [label, list.sort((a, b) => (label === "Terminados" ? b.date.localeCompare(a.date) : a.date.localeCompare(b.date)))] as const)
-      .sort((a, b) => ORDER(a[0]) - ORDER(b[0]));
+      .map(([label, list]) => [label, list.sort((a, b) => a.date.localeCompare(b.date))] as const)
+      .sort((a, b) => ORDER(a[0], a[1][0]) - ORDER(b[0], b[1][0]));
   }, [fixtures]);
 
   const toggle = (id: string) => {
@@ -76,7 +64,7 @@ export function MatchRail({ fm, onAirMatch }: { fm: FootballMatchController; onA
   const todayIds = (groups.find(([l]) => l === "Hoy")?.[1] ?? []).map((f) => f.id).concat(liveIds);
 
   return (
-    <aside className="flex max-h-[60vh] min-h-0 w-full flex-col border-b border-white/[0.08] bg-[#0b0f15] xl:max-h-none xl:w-[340px] xl:flex-shrink-0 xl:border-b-0 xl:border-r">
+    <aside className={embedded ? "flex min-h-0 w-full flex-col" : "flex max-h-[60vh] min-h-0 w-full flex-col border-b border-white/[0.08] bg-[#0b0f15] xl:max-h-none xl:w-[340px] xl:flex-shrink-0 xl:border-b-0 xl:border-r"}>
       <div className="flex items-center gap-2 border-b border-white/[0.07] px-3 py-2.5">
         <Radio size={14} className="text-red-400" />
         <h3 className="text-[13px] font-bold text-white">Partidos</h3>
@@ -94,7 +82,7 @@ export function MatchRail({ fm, onAirMatch }: { fm: FootballMatchController; onA
         {groups.map(([label, list]) => (
           <section key={label} className="mb-3">
             <p className={`sticky top-0 z-10 mb-1 bg-[#0b0f15] px-1 py-1 text-[10.5px] font-bold uppercase tracking-[0.16em] ${label === "En vivo" ? "text-red-400" : "text-neutral-500"}`}>{label} · {list.length}</p>
-            <ul className="space-y-1">
+            <ul className={embedded ? "grid gap-1.5 sm:grid-cols-2 2xl:grid-cols-4 xl:grid-cols-3" : "space-y-1"}>
               {list.map((f) => {
                 const main = mainId === f.id;
                 const onScreen = selected.includes(f.id);
@@ -103,7 +91,7 @@ export function MatchRail({ fm, onAirMatch }: { fm: FootballMatchController; onA
                   <li key={f.id} className={`rounded-xl border p-2 ${main ? "border-emerald-400/70 bg-emerald-400/[0.07]" : "border-white/[0.06] bg-white/[0.02]"}`}>
                     <div className="flex items-center gap-2 text-[10px] text-neutral-500">
                       <span className="truncate">{f.competition}</span>
-                      <span className={`ml-auto flex-shrink-0 font-semibold ${f.state === "in" ? "text-red-400" : ""}`}>{f.state === "in" ? `● ${f.detail}` : f.state === "post" ? "Final" : time}</span>
+                      <span className={`ml-auto flex-shrink-0 font-semibold ${f.state === "in" ? "text-red-400" : ""}`}>{f.state === "in" ? `● ${f.detail}` : `${new Date(f.date).toLocaleDateString("es-CO", { weekday: "short", day: "numeric", month: "short" })} · ${f.state === "post" ? "Final" : time}`}</span>
                     </div>
                     {[f.home, f.away].map((t) => (
                       <div key={t.id} className="mt-1 flex items-center gap-2">

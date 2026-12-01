@@ -107,7 +107,71 @@ def ordered_placeholder_ids(content_html: str) -> list[str]:
     return _PLACEHOLDER_PATTERN.findall(content_html)
 
 
+# NEXUS native visuals (frontend src/lib/visual-engine): a
+# <figure class="nx-visual ..."> block is static HTML + inline SVG built by
+# the visual engine -- charts, pitches, scoreboards. It legitimately needs
+# span/svg/button/dl... and class/style/aria/data attributes, so it gets its
+# own closed allow-list (tags AND attributes) instead of widening the body's.
+# Anything outside these blocks is still held to _ALLOWED_HTML_TAGS.
+_VISUAL_BLOCK_PATTERN = re.compile(
+    r"<figure\b(?=[^>]*\bclass=\"nx-visual\b)[^>]*>.*?</figure>", re.IGNORECASE | re.DOTALL,
+)
+_VISUAL_TAGS = {
+    "figure", "figcaption", "div", "span", "p", "b", "i", "em", "strong", "small", "ul", "ol", "li",
+    "dl", "dt", "dd", "button", "details", "summary",
+    "table", "caption", "thead", "tbody", "tr", "th", "td",
+    "svg", "line", "polyline", "polygon", "path", "circle", "rect", "text", "g",
+    # player photo on a ficha / duel poster (https only, see _check_visual_block)
+    "img",
+}
+_VISUAL_ATTRIBUTES = {
+    "class", "style", "role", "tabindex", "title", "type", "hidden", "scope", "open",
+    "width", "height", "x", "y", "x1", "y1", "x2", "y2", "cx", "cy", "r", "rx", "ry", "d", "points",
+    "viewbox", "preserveaspectratio", "vector-effect", "text-anchor",
+    "src", "alt", "loading", "decoding",
+}
+_ATTRIBUTE_PATTERN = re.compile(r"""([^\s"'<>/=]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s"'=<>`]+))?""")
+_UNSAFE_STYLE_PATTERN = re.compile(r"url\s*\(|expression\s*\(|javascript:|@import|\\", re.IGNORECASE)
+
+
+def _check_visual_block(block: str) -> str | None:
+    for match in _HTML_TAG_PATTERN.finditer(block):
+        tag = match.group(0)
+        name_match = re.match(r"<([a-zA-Z0-9]+)", tag)
+        name = name_match.group(1).lower() if name_match else ""
+        if name not in _VISUAL_TAGS:
+            return f"a native visual uses a non-standard tag: {name!r}"
+        attributes = tag[1 + len(name):].rstrip(">").rstrip("/")
+        for attr_match in _ATTRIBUTE_PATTERN.finditer(attributes):
+            attr = attr_match.group(1).lower()
+            value = unescape((attr_match.group(2) or "").strip("\"'"))
+            if not (attr in _VISUAL_ATTRIBUTES or attr.startswith("aria-") or re.fullmatch(r"data-[a-z0-9-]+", attr)):
+                return f"a native visual uses an unsupported attribute: {attr!r}"
+            if attr == "style" and _UNSAFE_STYLE_PATTERN.search(value):
+                return "a native visual has an unsafe inline style"
+            if attr == "type" and value.lower() != "button":
+                return "a native visual has a non-button control"
+            if attr == "src":
+                parsed = urlparse(value)
+                if name != "img" or parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
+                    return "a native visual has an image that is not a public https URL"
+    for closing in re.findall(r"</([a-zA-Z0-9]+)", block):
+        if closing.lower() not in _VISUAL_TAGS:
+            return f"a native visual uses a non-standard tag: {closing.lower()!r}"
+    return None
+
+
 def _check_html_structure(html: str) -> str | None:
+    if "<article" not in html:
+        return "content_html must be wrapped in <article>...</article>"
+    if _EVENT_HANDLER_PATTERN.search(" ".join(_HTML_TAG_PATTERN.findall(html))):
+        return "content_html contains an event-handler attribute"
+    for block in _VISUAL_BLOCK_PATTERN.findall(html):
+        visual_issue = _check_visual_block(block)
+        if visual_issue:
+            return visual_issue
+    # Everything outside the native visuals keeps the body's own rules.
+    html = _VISUAL_BLOCK_PATTERN.sub("", html)
     if "<article" not in html:
         return "content_html must be wrapped in <article>...</article>"
     if "<p" not in html:

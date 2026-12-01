@@ -302,3 +302,48 @@ export function safeStorage(): Storage | null {
     return null
   }
 }
+
+// ── Visuales con datos reales (Estudio de visuales y reels) ─────────────────
+
+/** Cómo se llama la temporada elegida ("2025/26 · LaLiga", o la carrera). */
+export function seasonLabel(profile: PlayerProfile, key: string): string {
+  if (key === ALL_SEASONS) return 'Carrera registrada'
+  const s = profile.seasons.find((x, i) => seasonKey(x, i) === key)
+  return s ? `${s.season} · ${localizeCompetition(s.competition)}` : 'Carrera registrada'
+}
+
+const FICHA_STATS: (keyof PlayerStats)[] = ['goals', 'assists', 'starts', 'shots', 'shotsOnTarget']
+
+/**
+ * :::ficha de un jugador con sus datos reales (perfil + números de la temporada
+ * elegida). Solo filas con dato: nada se rellena.
+ */
+export function fichaFence(profile: PlayerProfile, key = defaultSeasonKey(profile)): string {
+  const stats = selectStats(profile, key)
+  const rows: string[] = []
+  if (profile.position) rows.push(`Posición | ${profile.position}`)
+  if (profile.team) rows.push(`Club | ${profile.team}`)
+  if (profile.age) rows.push(`Edad | ${profile.age} años`)
+  if (profile.nationality) rows.push(`Nacionalidad | ${profile.nationality}`)
+  if (profile.jersey) rows.push(`Dorsal | #${profile.jersey.replace(/^#/, '')}`)
+  // Text first ("LaLiga 2025/26"): a value starting with a digit would become a stat tile.
+  if (profile.seasons.length) rows.push(`Temporada | ${seasonLabel(profile, key).split(' · ').reverse().join(' ')}`)
+  for (const k of FICHA_STATS) rows.push(`${STAT_LABELS[k]} | ${stats[k]}`)
+  return [`:::ficha ${profile.name}`, ...rows.slice(0, 10), 'Fuente: ESPN', ':::'].join('\n')
+}
+
+const COMPARE_STATS: (keyof PlayerStats)[] = ['goals', 'assists', 'starts', 'shots', 'shotsOnTarget', 'foulsSuffered']
+
+/** :::comparativa "A vs B" con los números reales de cada uno en su temporada elegida. */
+export function compareFence(a: PlayerProfile, b: PlayerProfile, keyA = defaultSeasonKey(a), keyB = defaultSeasonKey(b)): string {
+  const sa = selectStats(a, keyA)
+  const sb = selectStats(b, keyB)
+  // Profile rows turn the duel into two player posters (club colours, crests, photos).
+  const profile = [
+    a.team || b.team ? `Club | ${a.team ?? ''} | ${b.team ?? ''}` : null,
+    a.position || b.position ? `Posición | ${a.position ?? ''} | ${b.position ?? ''}` : null,
+    a.jersey || b.jersey ? `Dorsal | ${a.jersey ?? ''} | ${b.jersey ?? ''}` : null,
+  ].filter((r): r is string => !!r)
+  const rows = [...profile, ...COMPARE_STATS.map((k) => `${STAT_LABELS[k]} | ${sa[k]} | ${sb[k]}`)]
+  return [`:::comparativa ${a.name} vs ${b.name}`, ...rows, `Fuente: ESPN (${seasonLabel(a, keyA)} / ${seasonLabel(b, keyB)})`, ':::'].join('\n')
+}

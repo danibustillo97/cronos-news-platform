@@ -8,4 +8,5 @@ export type View =
     | "distribution"
     | "tags_seo"
     | "providers"
-    | "ads";
+    | "ads"
+    | "community";

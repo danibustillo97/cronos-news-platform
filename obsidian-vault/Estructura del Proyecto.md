@@ -48,3 +48,6 @@ infrastructure/
 ```
 
 Ver [[Stack Técnico]] y [[Supabase]] para más contexto de cada pieza.
+
+> [!tip] Grafo del código
+> El detalle módulo por módulo (qué depende de qué, qué llama a qué API) está en [[Mapa del código]], generado desde el propio código.

@@ -6,10 +6,10 @@
 // what you type is exactly what readers will see. Content is still saved
 // as the HTML the portal renders (blockModel.serialize).
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ClipboardEvent, type CSSProperties, type DragEvent, type KeyboardEvent } from "react";
 import {
-  ArrowDown, ArrowUp, Bold, Calendar, Copy, GripVertical, Heading2, Heading3, ImageIcon, Italic, Link2, List,
-  ClipboardCopy, ClipboardPaste, ListOrdered, Loader2, Minus, Pilcrow, Plus, Quote, Trash2, Unlink, Upload, X, Youtube,
+  ArrowDown, ArrowUp, BarChart3, Bold, Calendar, Clapperboard, Copy, GripVertical, Heading2, Heading3, ImageIcon, Italic, Link2, List,
+  ChevronDown, ClipboardCopy, ClipboardPaste, ListOrdered, Loader2, Minus, Pilcrow, Plus, Quote, Sparkles, Trash2, Unlink, Upload, X, Youtube,
 } from "lucide-react";
 import { toast } from "sonner";
 import DOMPurify from "isomorphic-dompurify";
@@ -21,18 +21,34 @@ import {
   type Block,
 } from "./blockModel";
 import { Editable, caretAtEnd, caretAtStart, placeCaret, splitAtCaret, uploadImage } from "./editing";
-import { buildAiPrompt, fromMarkdown, looksStructured, toMarkdown } from "./markdown";
+import { buildAiPrompt, fromMarkdown, isVisualBlock, looksStructured, toMarkdown, type ParsedCover, type ParsedReel } from "./markdown";
+import { articleCharts } from "./reel";
+import { buildStoryReel, type StoryInput } from "./reelStory";
 import { analyzeSeo } from "./seo";
 import SeoPanel, { type OriginalityResult, type SeoFields } from "./SeoPanel";
 import { applyRewrites, articlePlainText, buildRewritePrompt, parseRewrites, planRewrites, type RewriteProposal } from "./rewrite";
-import { buildImagePrompt, type ImageModel } from "./imagePrompt";
+import { buildImagePrompt, overlayFromTitle, type ImageModel } from "./imagePrompt";
 import { aiFixableCount, autoFixes, buildFixPrompt, parseFixAnswer, type FixContext, type FixPatch, type FixPromptPlan } from "./seoFixes";
 import type { SeoReport } from "./seo";
 import { BottomSheet, MobileBlockToolbar, useKeyboardInset, useTouchLayout } from "./mobile";
+import VisualStudio, { type StudioSeed } from "./VisualStudio";
+import VisualAdvisor from "./VisualAdvisor";
+import ReelStudio from "../reels/ReelStudio";
+import CoverComposer from "../cover/CoverComposer";
+import { getSpec, validateVisuals, visualFromSource, visualSourceFromHtml, type VisualIssue, type VisualKind } from "@/lib/visual-engine";
+import FichaPhotoButton from "./FichaPhotoButton";
+import { refreshVisuals } from "@/lib/visual-engine/refresh";
+import { suggestCategory } from "./categorySuggest";
+import type { Extracted } from "@/lib/visual-engine/intel";
+import { articleStyle, SKIN_LABEL } from "@/lib/visual-engine/style";
+import { useDressVisuals, useStoryTeams, useTeamDirectory } from "@/lib/visual-engine/useTeams";
+import type { Team } from "@/lib/visual-engine/teams";
 
 /** Lets the cover and image blocks copy an AI image prompt built from the whole article. */
 type ImagePromptFn = (opts: { purpose: "cover" | "body"; suggestion?: string; model: ImageModel }) => Promise<{ alt: string; caption: string } | null>;
 const ImagePromptContext = createContext<ImagePromptFn | null>(null);
+/** What the cover compositor needs: the story's teams (official crests), its label and headline. */
+const CoverArtContext = createContext<{ teams: Team[]; chip: string; headline: string }>({ teams: [], chip: "", headline: "" });
 
 interface Category { id: string; name: string }
 interface CategoryGroup { id: string; name: string; categories: Category[] }
@@ -49,6 +65,7 @@ const INSERT_OPTIONS: InsertOption[] = [
   { key: "ul", label: "Lista", hint: "Con viñetas", icon: List, make: () => emptyBlock("list") },
   { key: "ol", label: "Lista numerada", hint: "Pasos o ranking", icon: ListOrdered, make: () => ({ ...emptyBlock("list"), ordered: true } as Block) },
   { key: "img", label: "Imagen", hint: "Subir foto o pegar enlace", icon: ImageIcon, make: () => emptyBlock("image") },
+  { key: "visual", label: "Visual de datos", hint: "Gráfico interactivo con datos reales", icon: BarChart3, make: () => emptyBlock("paragraph") },
   { key: "yt", label: "Video de YouTube", hint: "Goles, ruedas de prensa", icon: Youtube, make: () => emptyBlock("embed") },
   { key: "hr", label: "Separador", hint: "Línea divisoria", icon: Minus, make: () => emptyBlock("divider") },
 ];
@@ -89,6 +106,7 @@ export default function PortalBlockEditor({
   const touch = useTouchLayout();
   const [activeId, setActiveId] = useState<string | null>(null);
   const blocksRootRef = useRef<HTMLDivElement>(null);
+  const storyTeamsRef = useRef<Team[]>([]);
   const toolbarBottom = useKeyboardInset(touch && activeId !== null);
   useEffect(() => {
     if (!touch) return;
@@ -290,6 +308,11 @@ export default function PortalBlockEditor({
   // ── Whole article: copy for AI / paste & replace ─────────────────────────
   const [copyOpen, setCopyOpen] = useState(false);
   const [replaceOpen, setReplaceOpen] = useState(false);
+  // From the last pasted AI answer: cover art direction and the TikTok reel.
+  const coverBrief = useRef<ParsedCover>({});
+  const [aiReel, setAiReel] = useState<ParsedReel | null>(null);
+  const [reelOpen, setReelOpen] = useState(false);
+  const reelStory = useMemo<StoryInput>(() => ({ title: draft.title, excerpt: draft.excerpt, blocks, tags: draft.tags }), [draft.title, draft.excerpt, blocks, draft.tags]);
 
   // ── SEO + originality (live) ─────────────────────────────────────────────
   const keywordKey = `cronos.seo.keyword.${artifactId}`;
@@ -448,11 +471,16 @@ export default function PortalBlockEditor({
     const result = buildImagePrompt({
       title: headerRef.current.title, excerpt: headerRef.current.excerpt, blocks: blocksRef.current,
       tags: draft.tags, category: categoryName, suggestion, purpose,
+      // Official kit colours of the story's teams (team directory), so the shirts are right.
+      teams: storyTeamsRef.current.map((t) => ({ name: t.name, colors: [t.color, t.alt].filter((c): c is string => !!c) })),
+      ...(purpose === "cover" ? { coverScene: coverBrief.current.scene, overlay: coverBrief.current.text } : {}),
     }, model);
     try {
       await navigator.clipboard.writeText(result.prompt);
-      toast.success(model === "chatgpt" ? "Prompt copiado: pégalo en ChatGPT y sube aquí la imagen que genere." : "Prompt en inglés copiado para Midjourney / Leonardo.", {
-        description: "Al subirla se pondrá el pie «Imagen ilustrativa generada con IA» y su texto alternativo.",
+      toast.success(model === "chatgpt" ? "Prompt copiado: pégalo en ChatGPT y sube aquí la imagen." : "Prompt en inglés copiado para Midjourney / Leonardo.", {
+        description: purpose === "cover"
+          ? "La IA pinta solo la escena. Después usa «Portada con escudos» para poner los escudos oficiales y el titular exacto."
+          : "Al subirla se pondrá el pie «Imagen ilustrativa generada con IA» y su texto alternativo.",
       });
       return { alt: result.alt, caption: result.caption };
     } catch {
@@ -522,11 +550,17 @@ export default function PortalBlockEditor({
     if (parsed.seo.slug) seoPatch.slug = parsed.seo.slug;
     if (Object.keys(seoPatch).length) onSeoChange?.(seoPatch);
     if (parsed.seo.keyword) setKeyword(parsed.seo.keyword);
+    if (parsed.cover.scene || parsed.cover.text) coverBrief.current = parsed.cover;
+    if (parsed.reel) setAiReel(parsed.reel);
     setReplaceOpen(false);
     const filled = [parsed.seo.seoTitle && "título SEO", parsed.seo.seoDescription && "meta descripción", parsed.seo.slug && "slug",
       parsed.seo.tags?.length && "etiquetas", parsed.seo.keyword && "palabra clave"].filter(Boolean);
     toast.success("Contenido reemplazado", {
       description: [
+        parsed.visuals ? `${parsed.visuals} gráfico(s) listos.` : "",
+        parsed.newImages ? `${parsed.newImages} hueco(s) de imagen con su prompt.` : "",
+        parsed.cover.text ? `Portada: «${parsed.cover.text}».` : "",
+        parsed.reel ? `Reel de ${parsed.reel.slides.length} diapositivas listo.` : "",
         filled.length ? `También se llenó: ${filled.join(", ")}.` : "",
         parsed.droppedMedia ? `${parsed.droppedMedia} imagen(es) que el texto no mencionaba quedaron al final.` : "",
       ].filter(Boolean).join(" ") || undefined,
@@ -543,6 +577,78 @@ export default function PortalBlockEditor({
     });
   };
 
+  /** One click: the ChatGPT answer in the clipboard replaces the article (with Undo). Falls back to the dialog. */
+  const pasteAndReplace = async () => {
+    setCopyOpen(false);
+    const text = await readClipboard();
+    if (text && text.trim().length > 200 && (looksStructured(text) || /^:::/m.test(text))) { replaceAll(text, true); return; }
+    if (text?.trim()) toast.info("El portapapeles no parece una noticia completa: revísalo antes de reemplazar.");
+    setReplaceOpen(true);
+  };
+
+  // ── NEXUS visual engine: studio (create/edit) + advisor (suggest/check) ──
+  const [studio, setStudio] = useState<{ seed: StudioSeed; blockId?: string; index?: number; replace?: boolean } | null>(null);
+  const [advisorOpen, setAdvisorOpen] = useState(false);
+  const chartBlocks = useMemo(() => blocks.filter(isVisualBlock), [blocks]);
+  const chartSources = useMemo(() => articleCharts(blocks), [blocks]);
+  const visualIssues = useMemo<VisualIssue[]>(() => validateVisuals(chartSources), [chartSources]);
+  const paragraphsText = useMemo(() => blocks.filter((b) => b.type === "paragraph").map((b) => plainText((b as { html: string }).html)).filter(Boolean), [blocks]);
+  // No category? Pick it from the story itself (once per article) and say so — the editor can change it.
+  const suggestedCategory = useMemo(
+    () => suggestCategory(categoryGroups, { title: draft.title, excerpt: draft.excerpt, tags: draft.tags, body: paragraphsText.join(" ") }),
+    [categoryGroups, draft.title, draft.excerpt, draft.tags, paragraphsText],
+  );
+  const autoCategoryFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (readOnly || draft.categoryId || !suggestedCategory || autoCategoryFor.current === artifactId) return;
+    autoCategoryFor.current = artifactId;
+    onFieldChange({ categoryId: suggestedCategory.id });
+    toast.message(`Categoría elegida automáticamente: ${suggestedCategory.name}`, { description: "Puedes cambiarla arriba del titular o al publicar." });
+  }, [readOnly, draft.categoryId, suggestedCategory, artifactId, onFieldChange]);
+  // The story's own visual identity (team colours + frame): same function the portal uses.
+  const visualStyle = useMemo(() => articleStyle({ title: draft.title, excerpt: draft.excerpt, tags: draft.tags, paragraphs: paragraphsText }), [draft.title, draft.excerpt, draft.tags, paragraphsText]);
+  // Same crests + team colours as the portal (ESPN directory).
+  const teamDir = useTeamDirectory();
+  const storyTeams = useStoryTeams(teamDir, draft.title, draft.tags);
+  storyTeamsRef.current = storyTeams.teams;
+  const coverArt = useMemo(() => ({
+    teams: storyTeams.teams,
+    chip: (categoryName ?? "").toUpperCase().slice(0, 18),
+    headline: coverBrief.current.text || overlayFromTitle(draft.title),
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [storyTeams.teams, categoryName, draft.title]);
+  const bodyVars = useMemo(() => ({ ...visualStyle.vars, ...storyTeams.vars }), [visualStyle.vars, storyTeams.vars]);
+  useDressVisuals(blocksRootRef, teamDir, blocks);
+
+  /** Where a new visual goes: after the paragraph its data came from; key facts after the lead; else before the closing paragraph. */
+  const placeFor = (kind: VisualKind, paragraph?: number): number => {
+    const list = blocksRef.current;
+    const paras = list.map((b, i) => (b.type === "paragraph" ? i : -1)).filter((i) => i >= 0);
+    if (["clave", "destacado", "marcador"].includes(kind) && paras.length) return paras[0] + 1;
+    if (paragraph !== undefined && paras[paragraph] !== undefined) return paras[paragraph] + 1;
+    return paras.length > 1 ? paras[paras.length - 1] : list.length;
+  };
+  const openStudioFromAdvisor = (kind: VisualKind | null, prefill?: Extracted) => {
+    setAdvisorOpen(false);
+    setStudio({
+      seed: kind ? { kind, title: prefill?.title, rows: prefill?.rows, origin: prefill ? "Filas tomadas del texto de la noticia: revísalas y añade la procedencia antes de insertar." : undefined } : {},
+      index: kind ? placeFor(kind, prefill?.paragraph) : undefined,
+    });
+  };
+  const editVisual = (blockId: string) => {
+    const block = blocksRef.current.find((b) => b.id === blockId);
+    const source = block && block.type === "raw" ? visualSourceFromHtml(block.html) : null;
+    if (source) { setAdvisorOpen(false); setStudio({ seed: { source }, blockId }); }
+  };
+  const saveStudio = (html: string, kind: VisualKind) => {
+    if (!studio) return;
+    const before = blocksRef.current;
+    if (studio.blockId) update(studio.blockId, { html } as Partial<Block>);
+    else insertAt(studio.index ?? placeFor(kind), { id: newId(), type: "raw", html }, studio.replace);
+    setStudio(null);
+    toast.success(studio.blockId ? "Visual actualizado" : `«${getSpec(kind).label}» insertado`, { action: { label: "Deshacer", onClick: () => commit(before) }, duration: 8000 });
+  };
+
   const firstParagraphId = blocks.find((b) => b.type === "paragraph")?.id;
   const activeIndex = activeId ? blocks.findIndex((b) => b.id === activeId) : -1;
   const activeBlock = activeIndex >= 0 ? { block: blocks[activeIndex], index: activeIndex } : null;
@@ -551,6 +657,7 @@ export default function PortalBlockEditor({
 
   return (
     <ImagePromptContext.Provider value={copyImagePrompt}>
+    <CoverArtContext.Provider value={coverArt}>
     <div className="touch-safe-inputs min-h-full bg-white text-neutral-900">
       <div className="sticky top-0 z-20 flex items-center gap-2 border-b border-neutral-200 bg-white/95 px-3 py-1.5 text-[11px] text-neutral-500 backdrop-blur sm:gap-3 sm:px-4">
         <span className="hidden font-semibold uppercase tracking-wide text-neutral-400 md:inline">Vista exacta del portal</span>
@@ -573,13 +680,31 @@ export default function PortalBlockEditor({
         {readOnly && <span className="ml-auto hidden rounded bg-neutral-100 px-2 py-0.5 text-neutral-600 sm:inline">Publicada · solo lectura</span>}
         {!readOnly && <span className="ml-auto hidden xl:pointer-fine:inline">Escribe <kbd className="rounded border px-1">/</kbd> en un párrafo vacío para insertar bloques</span>}
         <div className={`${readOnly ? "" : "xl:ml-3"} ml-auto flex items-center gap-1.5`}>
-          <div className="relative">
+          {!readOnly && (
             <button
-              type="button" onClick={() => setCopyOpen((o) => !o)} aria-label="Copiar para IA" aria-expanded={copyOpen}
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-neutral-200 px-2.5 font-medium text-neutral-700 hover:bg-neutral-50 sm:h-auto sm:py-1"
+              type="button" onClick={() => setAdvisorOpen(true)} title="Motor visual: sugerencias y revisión de gráficos"
+              className="relative inline-flex h-8 items-center gap-1.5 rounded-md border border-neutral-200 px-2.5 font-medium text-neutral-700 hover:bg-neutral-50 sm:h-auto sm:py-1"
             >
-              <ClipboardCopy size={14} /> <span className="hidden sm:inline">Copiar para IA</span><span className="sm:hidden">IA</span>
+              <Sparkles size={14} className="text-yellow-500" /> <span className="hidden sm:inline">Visuales</span>
+              {chartBlocks.length > 0 && <span className="text-neutral-400">{chartBlocks.length}</span>}
+              {visualIssues.some((i) => i.level === "error") ? <span className="h-1.5 w-1.5 rounded-full bg-red-500" /> : visualIssues.length > 0 && <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />}
             </button>
+          )}
+          <div className="relative">
+            <div className="inline-flex h-8 items-stretch overflow-hidden rounded-md border border-neutral-200 sm:h-auto">
+              <button
+                type="button" onClick={() => void copyAll(true)} title="Copia la noticia con las instrucciones para ChatGPT"
+                className="inline-flex items-center gap-1.5 px-2.5 font-medium text-neutral-700 hover:bg-neutral-50 sm:py-1"
+              >
+                <ClipboardCopy size={14} /> <span className="hidden sm:inline">Copiar prompt</span><span className="sm:hidden">Copiar</span>
+              </button>
+              <button
+                type="button" onClick={() => setCopyOpen((o) => !o)} aria-label="Más opciones de copia" aria-expanded={copyOpen}
+                className="border-l border-neutral-200 px-1.5 text-neutral-500 hover:bg-neutral-50"
+              >
+                <ChevronDown size={13} />
+              </button>
+            </div>
             {copyOpen && (
               <>
                 <button type="button" aria-label="Cerrar menú" className="fixed inset-0 z-20 cursor-default" onClick={() => setCopyOpen(false)} />
@@ -593,9 +718,9 @@ export default function PortalBlockEditor({
                     <span className="block text-[11px] text-neutral-500">Titular, entradilla y cuerpo con formato simple</span>
                   </button>
                   {!readOnly && (
-                    <button type="button" onClick={() => { setCopyOpen(false); setReplaceOpen(true); }} className="block w-full rounded-lg px-3 py-2.5 text-left hover:bg-neutral-50 sm:hidden">
-                      <span className="block text-[12.5px] font-medium text-neutral-900">Pegar y reemplazar</span>
-                      <span className="block text-[11px] text-neutral-500">Trae la respuesta de ChatGPT a la noticia</span>
+                    <button type="button" onClick={() => { setCopyOpen(false); setReplaceOpen(true); }} className="block w-full rounded-lg px-3 py-2.5 text-left hover:bg-neutral-50">
+                      <span className="block text-[12.5px] font-medium text-neutral-900">Pegar revisando antes</span>
+                      <span className="block text-[11px] text-neutral-500">Abre el recuadro para ver qué se va a crear</span>
                     </button>
                   )}
                 </div>
@@ -604,12 +729,18 @@ export default function PortalBlockEditor({
           </div>
           {!readOnly && (
             <button
-              type="button" onClick={() => setReplaceOpen(true)}
-              className="hidden items-center gap-1.5 rounded-md bg-neutral-900 px-2.5 py-1 font-semibold text-white hover:bg-neutral-700 sm:inline-flex"
+              type="button" onClick={() => void pasteAndReplace()} title="Pega la respuesta de ChatGPT y reemplaza la noticia (se puede deshacer)"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md bg-neutral-900 px-2.5 font-semibold text-white hover:bg-neutral-700 sm:h-auto sm:py-1"
             >
-              <ClipboardPaste size={13} /> Pegar y reemplazar
+              <ClipboardPaste size={13} /> <span className="hidden sm:inline">Pegar respuesta</span><span className="sm:hidden">Pegar</span>
             </button>
           )}
+          <button
+            type="button" onClick={() => setReelOpen(true)} title="Reel de TikTok de esta noticia"
+            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-neutral-200 px-2.5 font-medium text-neutral-700 hover:bg-neutral-50 sm:h-auto sm:py-1"
+          >
+            <Clapperboard size={14} /> <span className="hidden sm:inline">Reel</span>{aiReel && <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />}
+          </button>
           {!readOnly && onPublish && status !== "SCHEDULED" && (
             <button type="button" onClick={() => setPublishOpen(true)} disabled={publishing}
               className="inline-flex h-8 items-center gap-1.5 rounded-md bg-emerald-500 px-3 font-bold text-black hover:bg-emerald-400 disabled:opacity-50 sm:h-auto sm:py-1">
@@ -618,6 +749,25 @@ export default function PortalBlockEditor({
           )}
         </div>
       </div>
+      {reelOpen && (
+        <ReelStudio
+          initial={aiReel ?? buildStoryReel(reelStory)} fromAi={!!aiReel} story={reelStory}
+          images={[coverUrl, ...blocks.map((b) => (b.type === "image" ? b.src : null))].filter((u): u is string => !!u)}
+          charts={articleCharts(blocks)} artifactId={artifactId} teams={storyTeams.teams}
+          onClose={(edited) => { if (edited) setAiReel(edited); setReelOpen(false); }}
+        />
+      )}
+      {studio && (
+        <VisualStudio seed={studio.seed} context={[draft.title, ...paragraphsText].join("\n\n")} onClose={() => setStudio(null)} onSave={(html, v) => saveStudio(html, v.kind)}
+          uploadImage={(blob, name) => uploadImage(artifactId, new File([blob], name, { type: blob.type || "image/png" }))} />
+      )}
+      {advisorOpen && (
+        <VisualAdvisor
+          title={draft.title} excerpt={draft.excerpt} paragraphs={paragraphsText} charts={chartSources} chartBlockIds={chartBlocks.map((b) => b.id)}
+          look={{ skin: SKIN_LABEL[visualStyle.skin], colors: [bodyVars["--nx-art-a"], bodyVars["--nx-art-b"]], fromTeams: storyTeams.teams.length > 0 || visualStyle.fromTeams, teams: storyTeams.teams.map((t) => ({ name: t.name, logo: t.logo })) }}
+          onCreate={openStudioFromAdvisor} onEdit={editVisual} onClose={() => setAdvisorOpen(false)}
+        />
+      )}
       {replaceOpen && (
         <ReplaceDialog current={blocks} onCancel={() => setReplaceOpen(false)} onApply={replaceAll} />
       )}
@@ -626,7 +776,11 @@ export default function PortalBlockEditor({
           onApply={(patch) => { setFixOpen(false); applyPatch(patch, "Correcciones aplicadas"); }} />
       )}
       {publishOpen && onPublish && (
-        <PublishDialog report={report} originality={originalityNow} blockingIssues={status === "REVIEW_REQUIRED" ? blockingIssues : []}
+        <PublishDialog report={report} originality={originalityNow} visualIssues={visualIssues}
+          // Issues from the last saved version that the editor has already fixed here are not shown.
+          blockingIssues={(status === "REVIEW_REQUIRED" ? blockingIssues : []).filter((i) => !(draft.categoryId && i.startsWith("Elige una categoría")))}
+          categoryGroups={categoryGroups} categoryId={draft.categoryId} suggested={suggestedCategory?.id ?? null}
+          onCategory={(id) => onFieldChange({ categoryId: id })}
           publishing={publishing} onCancel={() => setPublishOpen(false)}
           onPublish={async (when) => { if (await onPublish(when)) setPublishOpen(false); }} />
       )}
@@ -667,7 +821,7 @@ export default function PortalBlockEditor({
           <aside className="hidden lg:block" aria-hidden />
 
           <div className="min-w-0">
-            <div ref={blocksRootRef} className="article-content max-w-none">
+            <div ref={blocksRootRef} data-nx-skin={visualStyle.skin} style={bodyVars as CSSProperties} className="article-content max-w-none">
               {blocks.map((block, index) => (
                 <div
                   key={block.id}
@@ -718,6 +872,7 @@ export default function PortalBlockEditor({
                     onRemove={() => remove(block.id, false)}
                     onKeyDown={onTextKeyDown(block, index)}
                     onPaste={onTextPaste(block, index)}
+                    onEditVisual={() => editVisual(block.id)}
                   />
                 </div>
               ))}
@@ -757,7 +912,11 @@ export default function PortalBlockEditor({
                 const Icon = option.icon;
                 return (
                   <button key={option.key} type="button"
-                    onClick={() => { insertAt(menu.index, option.make(), menu.replace); setMenu(null); }}
+                    onClick={() => {
+                      if (option.key === "visual") setStudio({ seed: {}, index: menu.index, replace: menu.replace });
+                      else insertAt(menu.index, option.make(), menu.replace);
+                      setMenu(null);
+                    }}
                     className="flex flex-col items-center gap-1.5 rounded-xl border border-neutral-200 px-1 py-3 text-center active:bg-neutral-100">
                     <Icon size={20} className="text-neutral-700" />
                     <span className="text-[11.5px] font-medium leading-tight text-neutral-800">{option.label}</span>
@@ -771,8 +930,8 @@ export default function PortalBlockEditor({
             top={menu.top} left={menu.left}
             onClose={() => setMenu(null)}
             onPick={(option) => {
-              const block = option.make();
-              insertAt(menu.index, block, menu.replace);
+              if (option.key === "visual") setStudio({ seed: {}, index: menu.index, replace: menu.replace });
+              else insertAt(menu.index, option.make(), menu.replace);
               setMenu(null);
             }}
           />
@@ -800,12 +959,30 @@ export default function PortalBlockEditor({
         />
       )}
     </div>
+    </CoverArtContext.Provider>
     </ImagePromptContext.Provider>
   );
 }
 
 function escapeHtml(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+// ── Clipboard (copy prompt → paste answer, no extra steps) ─────────────────
+
+/** Clipboard text, or null when the browser doesn't allow reading it. */
+export async function readClipboard(): Promise<string | null> {
+  try { return (await navigator.clipboard.readText()) || null; } catch { return null; }
+}
+
+/** Dialogs open already filled with what's in the clipboard (the ChatGPT answer). */
+function useClipboardPrefill(setText: (text: string) => void, accepts: (text: string) => boolean = () => true) {
+  useEffect(() => {
+    let alive = true;
+    void readClipboard().then((text) => { if (alive && text?.trim() && accepts(text)) setText(text); });
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 }
 
 // ── Paste & replace dialog ─────────────────────────────────────────────────
@@ -815,6 +992,7 @@ function ReplaceDialog({
 }: { current: Block[]; onCancel: () => void; onApply: (text: string, useHeader: boolean) => void }) {
   const [text, setText] = useState("");
   const [useHeader, setUseHeader] = useState(true);
+  useClipboardPrefill(setText);
   const preview = useMemo(() => (text.trim() ? fromMarkdown(text, current) : null), [text, current]);
   const counts = useMemo(() => {
     const c = { paragraph: 0, heading: 0, list: 0, quote: 0 };
@@ -858,6 +1036,10 @@ function ReplaceDialog({
                 {preview.title && <li>Titular: <span className="text-neutral-900">{preview.title}</span>{useHeader ? "" : " (no se usará)"}</li>}
                 {preview.excerpt && <li>Entradilla: {useHeader ? "sí" : "no se usará"}</li>}
                 <li>{counts.paragraph} párrafos · {counts.heading} subtítulos · {counts.list} listas · {counts.quote} citas</li>
+                {preview.visuals > 0 && <li className="text-emerald-700">{preview.visuals} gráfico(s) nativos</li>}
+                {preview.newImages > 0 && <li className="text-emerald-700">{preview.newImages} imagen(es) nueva(s) con su prompt</li>}
+                {(preview.cover.scene || preview.cover.text) && <li className="text-emerald-700">Portada: {preview.cover.text ? `«${preview.cover.text}»` : "dirección de arte lista"}</li>}
+                {preview.reel && <li className="text-emerald-700">Reel de TikTok: {preview.reel.slides.length} diapositivas{preview.reel.caption ? " + pie" : ""}</li>}
                 {Object.keys(preview.seo).length > 0 && (
                   <li className="text-emerald-700">
                     Paquete SEO: {[preview.seo.seoTitle && "título SEO", preview.seo.seoDescription && "meta descripción", preview.seo.slug && "slug",
@@ -891,6 +1073,7 @@ function FixDialog({ plan, ctx, onCancel, onApply }: {
 }) {
   const [text, setText] = useState("");
   const [rejected, setRejected] = useState<Set<string>>(new Set());
+  useClipboardPrefill(setText, (t) => parseFixAnswer(t, plan, ctx).proposals.length > 0);
   const parsed = useMemo(() => parseFixAnswer(text, plan, ctx), [text, plan, ctx]);
   const accepted = new Set(parsed.proposals.map((p) => p.key).filter((k) => !rejected.has(k)));
   return (
@@ -927,14 +1110,20 @@ function FixDialog({ plan, ctx, onCancel, onApply }: {
 
 // ── Pre-publish check ──────────────────────────────────────────────────────
 
-function PublishDialog({ report, originality, blockingIssues, publishing, onCancel, onPublish }: {
-  report: SeoReport; originality: OriginalityResult | null; blockingIssues: string[]; publishing: boolean;
+function PublishDialog({ report, originality, blockingIssues, visualIssues, publishing, onCancel, onPublish, categoryGroups, categoryId, suggested, onCategory }: {
+  report: SeoReport; originality: OriginalityResult | null; blockingIssues: string[]; visualIssues: VisualIssue[]; publishing: boolean;
   onCancel: () => void; onPublish: (when?: Date) => void;
+  categoryGroups: CategoryGroup[]; categoryId: string | null; suggested: string | null; onCategory: (id: string) => void;
 }) {
   const [when, setWhen] = useState("");
   const [accept, setAccept] = useState(false);
-  const hard = [...blockingIssues, ...(report.verifyMarks ? [`${report.verifyMarks} dato(s) marcados [VERIFICAR]`] : [])];
+  const hard = [
+    ...blockingIssues, ...(report.verifyMarks ? [`${report.verifyMarks} dato(s) marcados [VERIFICAR]`] : []),
+    ...visualIssues.filter((i) => i.level === "error").map((i) => `${i.label}: ${i.message}`),
+  ];
+  const visualWarnings = visualIssues.filter((i) => i.level === "aviso");
   const soft = [
+    ...(visualWarnings.length ? [`${visualWarnings.length} aviso(s) en los visuales (p. ej. ${visualWarnings[0].label}: ${visualWarnings[0].message}) — revísalos en «Visuales»`] : []),
     ...(originality && originality.originality < 60 ? [`Originalidad baja: ${Math.round(originality.originality)}%`] : []),
     ...(!originality ? ["No analizaste la originalidad"] : []),
     ...(report.score < 70 ? [`SEO ${report.score}/100`] : []),
@@ -946,6 +1135,19 @@ function PublishDialog({ report, originality, blockingIssues, publishing, onCanc
       <div className="max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-t-2xl bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-2xl" onClick={(e) => e.stopPropagation()}>
         <h3 className="text-base font-semibold text-neutral-900">Publicar noticia</h3>
         <p className="mt-1 text-[12.5px] text-neutral-500">SEO {report.score}/100{originality ? ` · ${Math.round(originality.originality)}% original` : ""}</p>
+        <label className="mt-3 flex items-center gap-2 rounded-lg border border-neutral-200 px-3 py-2 text-[12px] text-neutral-700">
+          <span className={categoryId ? "text-emerald-600" : "text-red-600"}>{categoryId ? "✓" : "✕"}</span>
+          <span className="font-semibold">Categoría</span>
+          <select value={categoryId ?? ""} onChange={(e) => e.target.value && onCategory(e.target.value)}
+            className="ml-auto min-w-0 flex-1 rounded-md border border-neutral-300 px-2 py-1 text-[12.5px] text-neutral-900">
+            <option value="">Elige…</option>
+            {categoryGroups.map((g) => (
+              <optgroup key={g.id} label={g.name}>
+                {g.categories.map((c) => <option key={c.id} value={c.id}>{c.name}{c.id === suggested ? " (sugerida)" : ""}</option>)}
+              </optgroup>
+            ))}
+          </select>
+        </label>
         {hard.length > 0 && (
           <div className="mt-3 rounded-lg bg-red-50 p-3 text-[12px] text-red-700">
             <ul className="space-y-1">{hard.map((h) => <li key={h}>✕ {h}</li>)}</ul>
@@ -954,7 +1156,7 @@ function PublishDialog({ report, originality, blockingIssues, publishing, onCanc
                 {report.verifySnippets.map((s, i) => <li key={i}>«{s}»</li>)}
               </ul>
             )}
-            <p className="mt-2 text-[11.5px] text-red-600">Corrígelo en el editor para poder publicar: confirma cada dato con la fuente y borra la marca.</p>
+            {report.verifyMarks > 0 && <p className="mt-2 text-[11.5px] text-red-600">Para las marcas [VERIFICAR]: confirma cada dato con la fuente y borra la marca en el editor.</p>}
           </div>
         )}
         {soft.length > 0 && (
@@ -994,6 +1196,7 @@ function RewriteDialog({
 }) {
   const [text, setText] = useState("");
   const [rejected, setRejected] = useState<Set<number>>(new Set());
+  useClipboardPrefill(setText, (t) => /\[\d+\]/.test(t));
   const proposals = useMemo(() => planRewrites(blocks, targets, parseRewrites(text)), [blocks, targets, text]);
   const ready = proposals.filter((p) => p.replacement && p.found && p.replacement.trim() !== p.original.trim());
   const accepted = ready.filter((p) => !rejected.has(p.index));
@@ -1185,6 +1388,8 @@ function CoverImage({
   const fileRef = useRef<HTMLInputElement>(null);
   const aiMeta = useRef<{ alt: string; caption: string } | null>(null);
   const copyImagePrompt = useContext(ImagePromptContext);
+  const art = useContext(CoverArtContext);
+  const [composer, setComposer] = useState(false);
   const url = feature?.assetUrl ?? null;
 
   const setCover = async (next: string | null) => {
@@ -1217,6 +1422,13 @@ function CoverImage({
         <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-neutral-800 to-neutral-950">
           <span className="text-yellow-400 font-black text-2xl tracking-tight">Nexus News</span>
         </div>
+      )}
+      {composer && (
+        <CoverComposer currentUrl={url} teams={art.teams} headline={art.headline} chip={art.chip} onClose={() => setComposer(false)}
+          onUse={async (file, meta) => {
+            aiMeta.current = { alt: meta.alt, caption: meta.ai ? "Imagen ilustrativa generada con IA" : "" };
+            await setCover(await uploadImage(artifactId, file));
+          }} />
       )}
       {!readOnly && (
         <div className={`absolute inset-x-0 bottom-0 flex flex-wrap justify-center gap-2 bg-gradient-to-t from-black/70 to-transparent p-3 transition-opacity ${url ? "pointer-fine:opacity-0 pointer-fine:group-hover/cover:opacity-100 pointer-fine:focus-within:opacity-100" : ""}`}>
@@ -1253,6 +1465,10 @@ function CoverImage({
               )}
             </div>
           )}
+          <button type="button" disabled={busy} onClick={() => setComposer(true)} title="Escudos oficiales y titular exacto sobre la imagen"
+            className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur hover:bg-white/25">
+            <Sparkles size={13} /> Portada con escudos
+          </button>
           {url && (
             <button type="button" disabled={busy} onClick={() => void run(() => setCover(null))}
               className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur hover:bg-white/25">
@@ -1268,7 +1484,7 @@ function CoverImage({
 // ── One block ──────────────────────────────────────────────────────────────
 
 function BlockView({
-  block, readOnly, artifactId, dropCap, placeholderPrompt, registerRef, onChange, onReplace, onRemove, onKeyDown, onPaste,
+  block, readOnly, artifactId, dropCap, placeholderPrompt, registerRef, onChange, onReplace, onRemove, onKeyDown, onPaste, onEditVisual,
 }: {
   block: Block;
   readOnly: boolean;
@@ -1281,6 +1497,7 @@ function BlockView({
   onRemove: () => void;
   onKeyDown: (event: KeyboardEvent<HTMLElement>) => void;
   onPaste: (event: ClipboardEvent<HTMLElement>) => void;
+  onEditVisual: () => void;
 }) {
   const common = { ref: registerRef, readOnly, onKeyDown, onPaste, onChange: (html: string) => onChange({ html } as Partial<Block>) };
 
@@ -1294,7 +1511,7 @@ function BlockView({
     case "list":
       return <Editable {...common} tag={block.ordered ? "ol" : "ul"} html={block.html} className={block.ordered ? "list-decimal" : "list-disc"} />;
     case "image":
-      return <ImageBlock block={block} artifactId={artifactId} readOnly={readOnly} onChange={onChange} onRemove={onRemove} />;
+      return <ImageBlock block={block} artifactId={artifactId} readOnly={readOnly} onChange={onChange} onRemove={onRemove} suggestion={block.brief} />;
     case "placeholder":
       return (
         <ImageBlock
@@ -1308,6 +1525,28 @@ function BlockView({
     case "divider":
       return <hr />;
     case "raw":
+      if (isVisualBlock(block)) {
+        return (
+          <div className="relative">
+            {readOnly
+              ? <span className="absolute -top-2.5 left-3 z-10 rounded bg-yellow-400 px-1.5 text-[10px] font-semibold text-black">Visual de datos</span>
+              : (
+                <div className="absolute -top-3 left-3 z-10 flex flex-wrap items-center gap-1.5">
+                  <button type="button" onClick={onEditVisual}
+                    className="rounded-full bg-yellow-400 px-2.5 py-1 font-sans text-[11px] font-bold text-black shadow hover:bg-yellow-300">
+                    Editar visual
+                  </button>
+                  {(() => {
+                    const src = visualSourceFromHtml(block.html);
+                    const v = src ? visualFromSource(src) : null;
+                    return v ? <FichaPhotoButton visual={v} artifactId={artifactId} onHtml={(html) => onChange({ html } as Partial<Block>)} /> : null;
+                  })()}
+                </div>
+              )}
+            <div dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(refreshVisuals(block.html), { USE_PROFILES: { html: true, svg: true, svgFilters: true } }) }} />
+          </div>
+        );
+      }
       return (
         <div className="relative rounded-lg ring-1 ring-dashed ring-neutral-300">
           <span className="absolute -top-2.5 left-3 bg-white px-1 text-[10px] text-neutral-400">Contenido especial (se publica tal cual)</span>
