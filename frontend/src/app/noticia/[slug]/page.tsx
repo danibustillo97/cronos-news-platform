@@ -24,7 +24,7 @@ export async function generateMetadata(
     .single();
 
   if (!data) {
-    return { title: 'Noticia no encontrada | Nexus News', robots: { index: false, follow: false } };
+    return { title: 'Noticia no encontrada | NEXUS News', robots: { index: false, follow: false } };
   }
 
   const url = `https://www.nexusnews.info/noticia/${data.slug}`;
@@ -43,7 +43,7 @@ export async function generateMetadata(
       title: data.title,
       description,
       url,
-      siteName: 'Nexus News',
+      siteName: 'NEXUS News',
       publishedTime: data.published_at,
       authors: [publicAuthorName(data.author)],
       section: data.category || undefined,
@@ -75,7 +75,7 @@ export default async function Page({ params }: PageProps) {
   // (sección 12 del pedido).
   const dateModified = news.updated_at && news.updated_at !== news.published_at ? news.updated_at : news.published_at;
   const authorName = publicAuthorName(news.author);
-  const authorEntity = authorName === 'Nexus News'
+  const authorEntity = authorName === 'NEXUS News'
     ? { '@type': 'Organization', name: authorName, url: 'https://www.nexusnews.info/about' }
     : {
         '@type': 'Person',
