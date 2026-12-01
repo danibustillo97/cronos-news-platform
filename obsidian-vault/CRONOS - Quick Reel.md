@@ -19,8 +19,7 @@ IA, solo re-organiza lo que ya existe.
 ## Qué significa "POST READY" en la práctica
 
 El ítem del roadmap dice "POST READY + assets existentes + reglas
-deterministas, sin IA". Traducido con el mapeo de [[CRONOS - Domain
-Language Alignment]] (READY = `Story.status = PRODUCED`, y "para una pieza
+deterministas, sin IA". Traducido con el mapeo de [[CRONOS - Domain Language Alignment]] (READY = `Story.status = PRODUCED`, y "para una pieza
 concreta", `Composition.status = APPROVED`), Quick Reel exige ambas cosas
 antes de tocar nada:
 
@@ -63,8 +62,7 @@ genérico que oculte cuál de las tres reglas falló.
   anotado. **No está enchufado a `container.py` ni expuesto por ningún
   endpoint todavía** — mismo patrón de gap a propósito que P3/P6/P7: no
   existe hoy una UI que necesite invocarlo (el Studio del frontend sigue
-  siendo el editor Canvas2D legado, ver [[CRONOS - Render Architecture
-  Decision]]), así que diseñar un DTO de `Sequence` para HTTP ahora sería
+  siendo el editor Canvas2D legado, ver [[CRONOS - Render Architecture Decision]]), así que diseñar un DTO de `Sequence` para HTTP ahora sería
   adivinar forma de respuesta sin un consumidor real.
 - **DESIGNED**: cuando exista una superficie que lo consuma (endpoint +
   `SequenceOut`/`TrackOut`/`TimelineShotOut`, o directamente una pantalla

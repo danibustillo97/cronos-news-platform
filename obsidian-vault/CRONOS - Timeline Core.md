@@ -10,8 +10,7 @@ tags:
 
 `backend/app/domain/timeline/` — `Sequence` → `Track` → `TimelineShot` →
 `Timing`/`Transform`/`Transition`. Puro dato declarativo, igual disciplina
-que `sequence.json`/`animation_plan.json` de LAB (ver [[CRONOS - Render
-Architecture Decision]]): Editorial/Narrative/Audio Direction *declara*
+que `sequence.json`/`animation_plan.json` de LAB (ver [[CRONOS - Render Architecture Decision]]): Editorial/Narrative/Audio Direction *declara*
 intención, código determinístico *ejecuta* — Timeline nunca vuelve a
 decidir nada, solo lo modela.
 
