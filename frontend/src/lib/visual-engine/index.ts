@@ -32,4 +32,4 @@ export { itinerary, parseWhen, clock12, type ItineraryEvent } from "./kinds/itin
 export { stadium, type StadiumFacts } from "./kinds/estadio";
 export { validateVisual, validateVisuals, isBlockingVisualIssue, type VisualIssue } from "./validate";
 export { articleStyle, paragraphsOfHtml, SKIN_LABEL, type ArticleStyle, type Skin } from "./style";
-\nexport { validateTeamEntities, playerNamesInVisual, exactEntityName, type EntityIssue } from "./entities";\n
+\nexport { validateTeamEntities, validateCompetitionEntities, playerNamesInVisual, exactEntityName, type EntityIssue, type CompetitionRef } from "./entities";\n
