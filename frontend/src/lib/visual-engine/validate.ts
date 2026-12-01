@@ -19,7 +19,7 @@ export function validateVisual(v: Visual): string[] {
   if (!v.source) out.push("Sin procedencia: indica «Fuente:», «Oficial:» o «Cálculo:».");
   out.push(...(spec.checks?.(v) ?? []));
   if (v.kind === "marcador") {
-    const teams = v.rows.filter((r) => numberOf(r[1]) !== null && !/^\\d+['’]?$/.test(r[0])).slice(0, 2);
+    const teams = v.rows.filter((r) => numberOf(r[1]) !== null && !/^\d+['’]?$/.test(r[0])).slice(0, 2);
     if (teams.length === 2 && fold(teams[0][0].trim()) === fold(teams[1][0].trim())) {
       out.push("El marcador asigna los dos goles al mismo equipo: revisa los nombres de local y visitante.");
     }
@@ -28,11 +28,11 @@ export function validateVisual(v: Visual): string[] {
     }
   }
   if (v.kind === "historial") {
-    const invalid = v.rows.find((r) => !/^\\d{1,2}\\s*[-–:]\\s*\\d{1,2}$/.test((r[1] ?? "").trim()));
+    const invalid = v.rows.find((r) => !/^\d{1,2}\s*[-–:]\s*\d{1,2}$/.test((r[1] ?? "").trim()));
     if (invalid) out.push("El historial contiene un marcador con formato inválido; usa A-B desde el punto de vista del primer equipo.");
   }
   if (v.kind === "alineacion") {
-    const names = v.rows.flatMap((r) => (r[1] ?? "").split(/[,;/]/).map((x) => fold(x.replace(/^\\d{1,2}[.\\s-]+/, "").replace(/\\((c|cap|capitán|capitan)\\)|\\*$/gi, "").trim())).filter(Boolean));
+    const names = v.rows.flatMap((r) => (r[1] ?? "").split(/[,;/]/).map((x) => fold(x.replace(/^\d{1,2}[.\s-]+/, "").replace(/\((c|cap|capitán|capitan)\)|\*$/gi, "").trim())).filter(Boolean));
     if (new Set(names).size !== names.length) out.push("La alineación repite al menos un jugador.");
   }
   return out;
