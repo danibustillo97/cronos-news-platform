@@ -27,7 +27,7 @@ import { buildPlan, planSrt, playersIn, BRAND, type ReelMode, type ReelStory, ty
 import { readStory, type StoryContext } from "@/lib/visual-engine/intel";
 import { plainText } from "../blocks/blockModel";
 import { findPlayer } from "@/lib/visual-engine/players";
-import { fichaParts, visualFromSource } from "@/lib/visual-engine";
+import { fichaParts, visualFromSource, validateVisual, isBlockingVisualIssue } from "@/lib/visual-engine";
 import { apiUrl } from "@/studio/lab/api-client";
 import { drawFrame, H, hasNativeChart, planImages, W } from "./draw";
 import { DEFAULT_VOICE, FALLBACK_VOICES, ImageAssets, listVoices, loadAssets, narrate, type MixOptions, type VoiceOption } from "./media";
@@ -277,7 +277,10 @@ export default function ReelStudio({ initial, fromAi, images, charts, story, art
   };
   // Own backgrounds: uploaded to NEXUS storage (AI series, own photos) or local files. Anything else is a third-party photo.
   const foreignPhotos = plan.scenes.filter((sc) => sc.photo && !extraImages.includes(sc.photo) && !/\/storage\/v1\/object\/|^\/(?!\/)|^blob:|^data:/.test(sc.photo)).length;
-  const checks = publishChecks(target, plan.total, format, { foreignPhotos, uploadedMusic: music === "file", aiVoice: voiceOn && voices.some((v) => v?.words.length) });
+  const semanticChecks = plan.scenes.flatMap((scene, index) => scene.visual
+    ? validateVisual(scene.visual).filter(isBlockingVisualIssue).map((text) => ({ level: "error" as const, text: `Escena ${index + 1}: ${text}` }))
+    : []);
+  const checks = [...publishChecks(target, plan.total, format, { foreignPhotos, uploadedMusic: music === "file", aiVoice: voiceOn && voices.some((v) => v?.words.length) }), ...semanticChecks];
   const copyBackgroundPrompts = async (model: ImageModel) => {
     const textSlides = slides.map((sl, i) => ({ sl, i })).filter(({ sl }) => !sl.chart && sl.text.trim());
     const prompt = buildReelBackgroundsPrompt(
@@ -324,6 +327,7 @@ export default function ReelStudio({ initial, fromAi, images, charts, story, art
   const name = slugify(story.title || slides[0]?.text || "reel");
   const exportVideo = async () => {
     if (busy) { toast.message("Espera a que termine la narración y la mezcla."); return; }
+    if (checks.some((check) => check.level === "error")) { toast.error("No se puede exportar: corrige primero los errores de calidad de los gráficos."); return; }
     setProgress(0);
     try {
       const { blob, ext } = await recordReel(plan, assets, mixBuffer, setProgress);
