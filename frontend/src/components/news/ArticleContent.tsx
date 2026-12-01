@@ -71,6 +71,16 @@ function sanitizeArticleHtml(html: string): string {
   })
 }
 
+function safeSourceUrl(value?: string | null): string | null {
+  if (!value) return null
+  try {
+    const url = new URL(value)
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.toString() : null
+  } catch {
+    return null
+  }
+}
+
 function shareUrl(platform: 'facebook' | 'twitter' | 'whatsapp', url: string, title: string): string {
   if (platform === 'facebook') return `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(url)}`
   if (platform === 'whatsapp') return `https://wa.me/?text=${encodeURIComponent(`${title} ${url}`)}`
@@ -135,6 +145,7 @@ export default function ArticleContent({
 }) {
   const canonicalUrl = `${SITE_URL}/noticia/${news.slug}`
   const heroImage = proxiedImage(news.image_url)
+  const sourceUrl = safeSourceUrl(news.source_url)
   const safeArticleContent = news.content
     ? sanitizeArticleHtml(news.content)
     : ''
@@ -343,6 +354,20 @@ export default function ArticleContent({
           ">
             {body}
           </div>
+
+          {sourceUrl && (
+            <p className="mt-6 border-t border-neutral-200 pt-4 text-sm text-neutral-500">
+              Fuente principal:{' '}
+              <a
+                href={sourceUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-semibold text-neutral-700 underline underline-offset-4 hover:text-neutral-950"
+              >
+                {news.source || new URL(sourceUrl).hostname}
+              </a>
+            </p>
+          )}
 
           <section id="comentarios" aria-label="Reacciones y comentarios" className="nx-portal my-8 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-neutral-200 px-4 py-3" data-theme="light" style={{ background: 'transparent' }}>
             <p className="text-sm font-bold text-neutral-900">¿Qué opinas de esta noticia?</p>
