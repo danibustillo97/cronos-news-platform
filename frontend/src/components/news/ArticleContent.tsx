@@ -9,7 +9,7 @@
 // already resolved <img>+<figcaption>, never plain text, never a
 // dangling <figure> marker.
 
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import Image from 'next/image'
 import {
   Calendar, Facebook, Twitter, MessageCircle, Bookmark, BookmarkCheck,
@@ -23,10 +23,16 @@ import PlacementAd from '@/components/portal/PlacementAd'
 
 /** Posición justo después del n-ésimo </p> (o -1 si hay menos párrafos). */
 function nthParagraphEnd(html: string, n: number): number {
-  const re = /<\/p>/gi
+  // Only top-level paragraphs: a </p> inside a chart (<figure>) or another
+  // block must not count, or the ad slot would split that block in half.
+  const re = /<(\/?)(figure|div|section|aside|table|blockquote|ul|ol)\b[^>]*>|<\/p>/gi
   let m: RegExpExecArray | null
+  let depth = 0
   let count = 0
-  while ((m = re.exec(html))) { count += 1; if (count === n) return m.index + m[0].length }
+  while ((m = re.exec(html))) {
+    if (m[2]) { depth = Math.max(0, depth + (m[1] ? -1 : 1)); continue }
+    if (depth === 0 && ++count === n) return m.index + m[0].length
+  }
   return -1
 }
 import AdSlot from '@/components/ads/AdSlot'
@@ -34,12 +40,17 @@ import DOMPurify from 'isomorphic-dompurify'
 import parse from 'html-react-parser'
 import type { NewsView } from '@/types/news'
 import { publicAuthorName } from '@/lib/byline'
+import { articleStyle, paragraphsOfHtml } from '@/lib/visual-engine/style'
+import { useDressVisuals, useStoryTeams, useTeamDirectory } from '@/lib/visual-engine/useTeams'
+import { TeamCrest } from '@/components/portal/Crest'
+import { refreshVisuals } from '@/lib/visual-engine/refresh'
 
 const SITE_URL = 'https://www.nexusnews.info'
 const BOOKMARKS_KEY = 'nexus-bookmarks'
 
 function sanitizeArticleHtml(html: string): string {
-  const sanitized = DOMPurify.sanitize(html, {
+  // Visuals saved with an older design are re-drawn from their own data first.
+  const sanitized = DOMPurify.sanitize(refreshVisuals(html), {
     USE_PROFILES: { html: true, svg: true, svgFilters: true },
     ADD_TAGS: ['iframe'],
     ADD_ATTR: ['allow', 'allowfullscreen', 'frameborder', 'loading', 'referrerpolicy', 'title', 'width', 'height'],
@@ -131,6 +142,49 @@ export default function ArticleContent({
   const { saved, toggle: toggleSaved } = useBookmark(news.slug)
   const [lightboxOpen, setLightboxOpen] = useState(false)
 
+  // Parsed once per article: the reader layer below works on these nodes, so
+  // unrelated re-renders (bookmark, lightbox) must not rebuild them.
+  const body = useMemo(() => {
+    // Ubicación "article-inline": después del tercer párrafo.
+    const html = safeArticleContent || `<p>${news.excerpt || 'Sin contenido disponible.'}</p>`
+    const at = nthParagraphEnd(html, 3)
+    if (at < 0) return parse(html)
+    return (
+      <>
+        {parse(html.slice(0, at))}
+        <div className="not-prose my-8 empty:hidden"><PlacementAd placement="article-inline" /></div>
+        {parse(html.slice(at))}
+      </>
+    )
+  }, [safeArticleContent, news.excerpt])
+
+  // Each story gets its own visual identity (team colours, frame) — same
+  // computation as the editor preview, so what the editor sees is what ships.
+  const visualStyle = useMemo(() => articleStyle({
+    title: news.title, excerpt: news.excerpt, tags: news.tags, paragraphs: paragraphsOfHtml(safeArticleContent),
+  }), [news.title, news.excerpt, news.tags, safeArticleContent])
+  // Real crests + official colours of the teams in the story (ESPN directory,
+  // cached 12 h). Until it loads, the computed palette above holds.
+  const teamDir = useTeamDirectory()
+  const story = useStoryTeams(teamDir, news.title, news.tags)
+  const bodyVars = useMemo(() => ({ ...visualStyle.vars, ...story.vars }), [visualStyle.vars, story.vars])
+
+  // NEXUS reader layer: makes the native visuals explorable. Loaded only
+  // when the article has visuals, after paint — the article reads fully
+  // without it (and so do crawlers).
+  const bodyRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const el = bodyRef.current
+    if (!el?.querySelector('figure.nx-visual[data-nx-visual]')) return
+    let stop: (() => void) | undefined
+    let cancelled = false
+    import('@/lib/visual-engine/interact').then(({ enhanceVisuals }) => {
+      if (!cancelled) stop = enhanceVisuals(el)
+    }).catch(() => { /* static visuals stay readable */ })
+    return () => { cancelled = true; stop?.() }
+  }, [body])
+  useDressVisuals(bodyRef, teamDir, body)
+
   const copyLink = () => {
     navigator.clipboard?.writeText(canonicalUrl)
   }
@@ -194,6 +248,17 @@ export default function ArticleContent({
             </span>
             <span className="h-px w-8 bg-yellow-400" />
           </div>
+
+          {story.teams.length > 0 && (
+            <div className="nx-matchup" aria-label={story.teams.map((t) => t.name).join(' contra ')}>
+              {story.teams.map((t, i) => (
+                <span key={t.id} className="contents">
+                  {i > 0 && <span className="nx-matchup-vs">VS</span>}
+                  <span className="nx-matchup-team"><TeamCrest src={t.logo} name={t.name} size={36} /><span>{t.short || t.name}</span></span>
+                </span>
+              ))}
+            </div>
+          )}
 
           <h1 className="text-3xl md:text-4xl lg:text-[2.75rem] font-black text-neutral-900 leading-[1.08] mb-4">
             {news.title}
@@ -273,22 +338,10 @@ export default function ArticleContent({
         </aside>
 
         <div className="min-w-0">
-          <div className="article-content max-w-none
+          <div ref={bodyRef} data-nx-skin={visualStyle.skin} style={bodyVars as CSSProperties} className="article-content max-w-none
             [&>p:first-of-type]:first-letter:text-7xl [&>p:first-of-type]:first-letter:font-black [&>p:first-of-type]:first-letter:text-yellow-400 [&>p:first-of-type]:first-letter:mr-4 [&>p:first-of-type]:first-letter:float-left [&>p:first-of-type]:first-letter:leading-[0.8]
           ">
-            {(() => {
-              // Ubicación "article-inline": después del tercer párrafo.
-              const html = safeArticleContent || `<p>${news.excerpt || 'Sin contenido disponible.'}</p>`
-              const at = nthParagraphEnd(html, 3)
-              if (at < 0) return parse(html)
-              return (
-                <>
-                  {parse(html.slice(0, at))}
-                  <div className="not-prose my-8 empty:hidden"><PlacementAd placement="article-inline" /></div>
-                  {parse(html.slice(at))}
-                </>
-              )
-            })()}
+            {body}
           </div>
 
           <section id="comentarios" aria-label="Reacciones y comentarios" className="nx-portal my-8 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-neutral-200 px-4 py-3" data-theme="light" style={{ background: 'transparent' }}>

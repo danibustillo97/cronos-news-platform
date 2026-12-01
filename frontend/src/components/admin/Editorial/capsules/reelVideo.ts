@@ -1,11 +1,16 @@
 // Turns a capsule's 9:16 slide images (rendered by /og/capsule, same origin so
 // the canvas is never tainted) into a vertical slideshow video, entirely in the
-// browser: canvas + MediaRecorder, crossfade + slow zoom (Ken Burns).
-// MP4 (H.264) when the browser can record it (Chrome 126+, Safari), else WebM —
-// TikTok accepts both.
+// browser: canvas + MediaRecorder, transition + slow zoom (Ken Burns), with the
+// reel's music mixed into the same recording.
+// MP4 (H.264 + AAC) when the browser can record it (Chrome 126+, Safari), else
+// WebM — TikTok, Reels and Shorts accept both.
+//
+// Defaults (crossfade, auto timing, no options) are exactly what the capsule
+// studio has always used; story reels add per-slide timing, transitions and
+// audio options on top.
 
 import type { CapsuleSlide, CapsuleKind } from "./capsulePrompt";
-import { scheduleAudio, type ReelAudio } from "./reelMusic";
+import { scheduleAudio, type MusicOptions, type ReelAudio } from "./reelMusic";
 
 export interface CapsuleRender {
   kind: CapsuleKind;
@@ -19,10 +24,20 @@ export interface CapsuleRender {
 /** Anything the slide renderer draws: a capsule, or a story's reel (kind "noticia", blocks/reel.ts). */
 export type ReelRender = Omit<CapsuleRender, "kind" | "slides"> & {
   kind: CapsuleKind | "noticia";
-  /** chart: a ::: chart source (blocks/visuals.ts) drawn as the whole slide. */
-  slides: (CapsuleSlide & { chart?: string })[];
+  /** chart: a ::: chart source (blocks/visuals.ts) drawn as the whole slide; seconds: fixed timing. */
+  slides: (CapsuleSlide & { chart?: string; seconds?: number })[];
   sponsor?: { name: string; logo: string | null } | null;
+  /** Label on the top-right chip of story reels (RESULTADO, FICHAJE…). */
+  chip?: string;
 };
+
+export type Transition = "fundido" | "corte" | "deslizar" | "zoom";
+export const TRANSITIONS: Record<Transition, string> = { fundido: "Fundido", corte: "Corte seco", deslizar: "Deslizar", zoom: "Zoom" };
+
+export interface RenderOptions {
+  transition?: Transition;
+  music?: MusicOptions;
+}
 
 /** Seconds a chart slide stays on screen: enough to read the numbers. */
 export const CHART_SECONDS = 5.5;
@@ -36,6 +51,7 @@ export function slideImageUrl(c: ReelRender, index: number, version = ""): strin
   if (slide?.text && (index > 0 || slide.text !== c.title)) params.set("text", slide.text);
   if (slide?.image && !slide.chart) params.set("image", slide.image);
   if (slide?.chart) params.set("chart", slide.chart);
+  if (c.chip) params.set("chip", c.chip);
   if (c.sponsor?.logo) params.set("spl", c.sponsor.logo);
   else if (c.sponsor?.name) params.set("sp", c.sponsor.name);
   if (version) params.set("v", version);
@@ -55,7 +71,7 @@ function pickMime(withAudio = false): { mime: string; ext: "mp4" | "webm" } {
   throw new Error("Este navegador no puede grabar video. Usa Chrome o Edge.");
 }
 
-function loadImage(url: string): Promise<HTMLImageElement> {
+function loadOnce(url: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => resolve(img);
@@ -64,18 +80,36 @@ function loadImage(url: string): Promise<HTMLImageElement> {
   });
 }
 
-/** Slide timings (seconds) the video and its music share. */
-export function reelDurations(c: ReelRender): number[] {
-  return c.slides.map((s, i) => (s.chart ? CHART_SECONDS : slideSeconds(i === 0 ? `${c.title} ${s.text}` : s.text)));
+/** Slides render on demand on the server; a cold or busy instance can fail once, so retry before giving up. */
+async function loadImage(url: string, attempts = 3): Promise<HTMLImageElement> {
+  for (let i = 1; ; i += 1) {
+    try { return await loadOnce(i === 1 ? url : `${url}&retry=${i}`); } catch (err) {
+      if (i >= attempts) throw err;
+      await new Promise((r) => setTimeout(r, 600 * i));
+    }
+  }
 }
 
-export async function renderCapsuleVideo(c: ReelRender, onProgress?: (p: number) => void, audio: ReelAudio = null): Promise<{ blob: Blob; ext: "mp4" | "webm" }> {
+/** Slide timings (seconds) the video, its music and its subtitles share. */
+export function reelDurations(c: ReelRender): number[] {
+  return c.slides.map((s, i) => s.seconds ?? (s.chart ? CHART_SECONDS : slideSeconds(i === 0 ? `${c.title} ${s.text}` : s.text)));
+}
+
+export async function renderCapsuleVideo(
+  c: ReelRender, onProgress?: (p: number) => void, audio: ReelAudio = null, options: RenderOptions = {},
+): Promise<{ blob: Blob; ext: "mp4" | "webm" }> {
   const W = 1080;
   const H = 1920;
   const FPS = 30;
-  const FADE = 0.5;
+  const transition = options.transition ?? "fundido";
+  const FADE = transition === "corte" ? 0 : transition === "deslizar" ? 0.45 : 0.5;
   const { mime, ext } = pickMime(!!audio);
-  const images = await Promise.all(c.slides.map((_, i) => loadImage(slideImageUrl(c, i))));
+  // Sequential, not 8 renders at once: kinder to the slide server and to memory.
+  const images: HTMLImageElement[] = [];
+  for (let i = 0; i < c.slides.length; i += 1) {
+    images.push(await loadImage(slideImageUrl(c, i)));
+    onProgress?.(0);
+  }
   const durations = reelDurations(c);
   const total = durations.reduce((a, b) => a + b, 0);
 
@@ -95,40 +129,70 @@ export async function renderCapsuleVideo(c: ReelRender, onProgress?: (p: number)
   recorder.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
   const done = new Promise<void>((resolve) => { recorder.onstop = () => resolve(); });
 
-  const draw = (img: HTMLImageElement, alpha: number, progress: number) => {
-    const zoom = 1 + 0.04 * progress; // slow push-in
+  const draw = (img: HTMLImageElement, alpha: number, progress: number, offsetX = 0, extraZoom = 0) => {
+    const zoom = 1 + 0.04 * progress + extraZoom; // slow push-in
     const w = W * zoom;
     const h = H * zoom;
     ctx.globalAlpha = alpha;
-    ctx.drawImage(img, (W - w) / 2, (H - h) / 2, w, h);
+    ctx.drawImage(img, (W - w) / 2 + offsetX, (H - h) / 2, w, h);
     ctx.globalAlpha = 1;
   };
 
-  if (audioCtx && audioOut) scheduleAudio(audioCtx, audioOut, audio, total, audioCtx.currentTime + 0.02);
+  // Browsers pause animation frames in background tabs: the canvas would freeze
+  // while the recorder and the music keep running. Stop instead of exporting garbage.
+  let hidden = false;
+  const onVisibility = () => { if (document.hidden) hidden = true; };
+  document.addEventListener("visibilitychange", onVisibility);
+
+  const cleanup = () => {
+    document.removeEventListener("visibilitychange", onVisibility);
+    stream.getTracks().forEach((track) => track.stop());
+    void audioCtx?.close();
+  };
+
+  if (audioCtx && audioOut) scheduleAudio(audioCtx, audioOut, audio, total, audioCtx.currentTime + 0.02, options.music);
   recorder.start(250);
   const started = performance.now();
-  await new Promise<void>((resolve) => {
-    const tick = () => {
-      const t = (performance.now() - started) / 1000;
-      if (t >= total) { resolve(); return; }
-      let acc = 0;
-      let index = 0;
-      while (index < durations.length - 1 && t >= acc + durations[index]) { acc += durations[index]; index += 1; }
-      const local = t - acc;
-      ctx.fillStyle = "#050505";
-      ctx.fillRect(0, 0, W, H);
-      draw(images[index], 1, local / durations[index]);
-      const remaining = durations[index] - local;
-      if (index < images.length - 1 && remaining < FADE) draw(images[index + 1], 1 - remaining / FADE, 0);
-      onProgress?.(t / total);
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tick = () => {
+        if (hidden) { reject(new Error("Cambiaste de pestaña durante la grabación y el navegador pausó el video. Vuelve a descargar y deja esta pestaña visible hasta que termine.")); return; }
+        const t = (performance.now() - started) / 1000;
+        if (t >= total) { resolve(); return; }
+        let acc = 0;
+        let index = 0;
+        while (index < durations.length - 1 && t >= acc + durations[index]) { acc += durations[index]; index += 1; }
+        const local = t - acc;
+        ctx.fillStyle = "#050505";
+        ctx.fillRect(0, 0, W, H);
+        const remaining = durations[index] - local;
+        const next = index < images.length - 1 && FADE > 0 && remaining < FADE ? images[index + 1] : null;
+        const k = next ? 1 - remaining / FADE : 0; // 0 → 1 across the transition
+        const ease = k * k * (3 - 2 * k);
+        if (transition === "deslizar" && next) {
+          draw(images[index], 1, local / durations[index], -W * ease);
+          draw(next, 1, 0, W * (1 - ease));
+        } else if (transition === "zoom" && next) {
+          draw(images[index], 1 - ease, local / durations[index], 0, 0.18 * ease);
+          draw(next, ease, 0, 0, 0.12 * (1 - ease));
+        } else {
+          draw(images[index], 1, local / durations[index]);
+          if (next) draw(next, k, 0);
+        }
+        onProgress?.(t / total);
+        requestAnimationFrame(tick);
+      };
       requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
-  });
+    });
+  } catch (err) {
+    recorder.stop();
+    await done;
+    cleanup();
+    throw err;
+  }
   recorder.stop();
   await done;
-  stream.getTracks().forEach((track) => track.stop());
-  void audioCtx?.close();
+  cleanup();
   onProgress?.(1);
   return { blob: new Blob(chunks, { type: mime.split(";")[0] }), ext };
 }

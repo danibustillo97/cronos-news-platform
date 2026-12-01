@@ -7,8 +7,11 @@ import {
   compareRows, formTokens, numberOf, pct, scoreboard, sides, tableParts, VISUAL_LABEL, fold,
   type Visual,
 } from "@/components/admin/Editorial/blocks/visuals";
+import { BASIS_LABEL, describeVisual, evolution, flow, pitchEvents, shares, xAt, yAt } from "@/lib/visual-engine";
 
 const Y = "#facc15";
+const SERIES = [Y, "#38bdf8", "#e5e7eb"];
+const PARTS = [Y, "#38bdf8", "#e5e7eb", "#fb7185", "#34d399", "#a78bfa"];
 const B = "#38bdf8";
 const MUTED = "rgba(255,255,255,0.55)";
 const PANEL = "rgba(255,255,255,0.07)";
@@ -220,6 +223,101 @@ function Body({ v }: { v: Visual }) {
           ))}
         </div>
       );
+
+    case "evolucion": {
+      const e = evolution(v);
+      const n = e.points.length;
+      const H = 520;
+      const last = e.points[n - 1];
+      return (
+        <div style={{ display: "flex", flexDirection: "column" }}>
+          <div style={{ display: "flex", gap: 30, flexWrap: "wrap", marginBottom: 26 }}>
+            {e.series.map((name, s) => (
+              <div key={s} style={{ display: "flex", alignItems: "center", gap: 14, fontSize: 38, fontWeight: 800, color: "white" }}>
+                <div style={{ display: "flex", width: 26, height: 26, borderRadius: 26, background: SERIES[s] }} />
+                {`${clip(name, 16)} ${last.raw[s] ?? ""}`}
+              </div>
+            ))}
+          </div>
+          <div style={{ display: "flex", position: "relative", width: W, height: H, borderRadius: 30, background: PANEL }}>
+            <svg width={W} height={H} viewBox="0 0 100 100" preserveAspectRatio="none" style={{ position: "absolute", top: 0, left: 0 }}>
+              {e.series.map((_, s) => (
+                <polyline key={s} fill="none" stroke={SERIES[s]} strokeWidth="1.4" strokeLinejoin="round"
+                  points={e.points.map((p, i) => (p.values[s] === null ? null : `${xAt(i, n)},${yAt(p.values[s]!, e)}`)).filter(Boolean).join(" ")} />
+              ))}
+            </svg>
+          </div>
+          <div style={{ display: "flex", justifyContent: "space-between", marginTop: 16, fontSize: 32, color: MUTED }}>
+            <div style={{ display: "flex" }}>{clip(e.points[0].x, 12)}</div>
+            <div style={{ display: "flex" }}>{clip(last.x, 12)}</div>
+          </div>
+        </div>
+      );
+    }
+
+    case "flujo": {
+      const f = flow(v);
+      return (
+        <div style={{ display: "flex", flexDirection: "column" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 48, fontWeight: 900, padding: "26px 30px", borderRadius: 30, background: PANEL }}>
+            <div style={{ display: "flex", color: Y }}>{clip(f.a, 12)}</div>
+            <div style={{ display: "flex", fontSize: 96, color: "white" }}>{`${f.final[0]}–${f.final[1]}`}</div>
+            <div style={{ display: "flex", color: B }}>{clip(f.b, 12)}</div>
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 20, marginTop: 36 }}>
+            {f.events.slice(0, 6).map((e, i) => (
+              <div key={i} style={{ display: "flex", alignItems: "center", gap: 22, fontSize: 40, color: "white", justifyContent: e.side === "b" ? "flex-end" : "flex-start" }}>
+                <div style={{ display: "flex", fontWeight: 900, color: e.side === "b" ? B : Y }}>{clip(e.minute, 6)}</div>
+                <div style={{ display: "flex" }}>{clip(e.what, 26)}</div>
+                {e.type === "gol" && <div style={{ display: "flex", fontWeight: 900, padding: "2px 14px", borderRadius: 14, background: "white", color: "#0a0a0a" }}>{`${e.score[0]}-${e.score[1]}`}</div>}
+              </div>
+            ))}
+          </div>
+        </div>
+      );
+    }
+
+    case "campo": {
+      const events = pitchEvents(v);
+      const PW = W;
+      const PH = Math.round((W * 68) / 105);
+      const color = (t: string) => (t === "gol" ? Y : t === "atajado" ? B : t === "pase" ? "#34d399" : "rgba(255,255,255,0.85)");
+      return (
+        <div style={{ display: "flex", flexDirection: "column" }}>
+          <div style={{ display: "flex", position: "relative", width: PW, height: PH, borderRadius: 20, background: "#0f2a1a", border: "3px solid rgba(255,255,255,0.25)" }}>
+            <div style={{ display: "flex", position: "absolute", left: PW / 2, top: 0, width: 3, height: PH, background: "rgba(255,255,255,0.25)" }} />
+            <div style={{ display: "flex", position: "absolute", right: 0, top: PH * 0.2, width: PW * 0.157, height: PH * 0.6, border: "3px solid rgba(255,255,255,0.25)" }} />
+            {events.slice(0, 30).map((e, i) => (
+              <div key={i} style={{ display: "flex", position: "absolute", left: (e.x / 100) * PW - 14, top: (e.y / 100) * PH - 14, width: 28, height: 28, borderRadius: 28, background: color(e.type), border: "3px solid #0a0a0a" }} />
+            ))}
+          </div>
+          <div style={{ display: "flex", marginTop: 24, fontSize: 36, color: "white" }}>{`${events.length} acciones · ${events.filter((e) => e.type === "gol").length} goles`}</div>
+        </div>
+      );
+    }
+
+    case "distribucion": {
+      const parts = shares(v);
+      return (
+        <div style={{ display: "flex", flexDirection: "column", gap: 36 }}>
+          <div style={{ display: "flex", width: W, height: 90, borderRadius: 24, overflow: "hidden" }}>
+            {parts.map((p, i) => <div key={i} style={{ display: "flex", width: Math.round((W * p.share) / 100), height: 90, background: PARTS[i % PARTS.length] }} />)}
+          </div>
+          {parts.map((p, i) => (
+            <div key={i} style={{ display: "flex", alignItems: "center", gap: 22, fontSize: 44, color: "white" }}>
+              <div style={{ display: "flex", width: 34, height: 34, borderRadius: 10, background: PARTS[i % PARTS.length] }} />
+              <div style={{ display: "flex", flex: 1, fontWeight: 700 }}>{clip(p.label, 22)}</div>
+              <div style={{ display: "flex", fontWeight: 900 }}>{clip(p.raw, 8)}</div>
+              <div style={{ display: "flex", width: 150, justifyContent: "flex-end", color: MUTED }}>{`${Math.round(p.share)}%`}</div>
+            </div>
+          ))}
+        </div>
+      );
+    }
+
+    default:
+      // Kinds without a dedicated reel layout: their plain-language reading.
+      return <div style={{ display: "flex", fontSize: 50, lineHeight: 1.3, fontWeight: 700, color: "white" }}>{clip(describeVisual(v), 220)}</div>;
   }
 }
 
@@ -228,7 +326,7 @@ export function ChartSlide({ visual }: { visual: Visual }) {
     <div style={{ display: "flex", flexDirection: "column", width: W }}>
       <Header v={visual} />
       <Body v={visual} />
-      {visual.source && <div style={{ display: "flex", marginTop: 34, fontSize: 30, color: MUTED }}>{`Fuente: ${clip(visual.source, 50)}`}</div>}
+      {visual.source && <div style={{ display: "flex", marginTop: 34, fontSize: 30, color: MUTED }}>{`${visual.basis && visual.basis !== "fuente" ? BASIS_LABEL[visual.basis] : "Fuente"}: ${clip(visual.source, 50)}`}</div>}
     </div>
   );
 }

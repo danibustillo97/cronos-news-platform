@@ -75,11 +75,23 @@ describe("ChatGPT round-trip contract", () => {
     const { buildAiPrompt, SEO_DELIMITER, COVER_DELIMITER, REEL_DELIMITER } = await import("./markdown");
     const prompt = buildAiPrompt(ctx);
     for (const piece of ["30 años", "Google News", "PROHIBIDO dejar marcas", "6 palabras seguidas", "Primer párrafo de máximo 40 palabras",
-      ":::cifras", ":::barras", ":::comparativa", ":::cronologia", ":::clave", ":::marcador", ":::racha", ":::porcentaje", ":::tabla", ":::destacado", "GRÁFICO 2", "[IMAGEN NUEVA:", COVER_DELIMITER, REEL_DELIMITER,
+      ":::cifras", ":::barras", ":::comparativa", ":::ficha", ":::marcador", ":::porcentaje", ":::tabla", ":::destacado", "DATOS QUE DEBES CONSEGUIR", "TONO:", "GRÁFICO n", "LEE EN VOZ ALTA", "dato NUEVO", "PROHIBIDO: «¿Tú qué opinas?»", "dos opciones (A o B)", "Cero repetición", "[IMAGEN NUEVA:", COVER_DELIMITER, REEL_DELIMITER,
       "«Millonarios»", SEO_DELIMITER, "Meta descripción:", "AS Colombia — https://as.test/1", "lunes 23 de noviembre",
       "SECCIÓN: Fútbol colombiano", "[IMAGEN 1: Foto: AP]", "# Millonarios gana"]) {
       expect(prompt).toContain(piece);
     }
+    // A match report only lists the formats it can use: no stadium drawing or countdown menu.
+    expect(prompt).not.toContain(":::estadio");
+    expect(prompt).not.toContain(":::itinerario");
+  });
+
+  it("the reel structure follows the story type", async () => {
+    const { reelBrief } = await import("./markdown");
+    expect(reelBrief("cronica")).toContain("el momento que decidió el partido");
+    expect(reelBrief("fichaje")).toContain("quién llega y por qué es un golpe");
+    expect(reelBrief("mercado")).toContain("titularidades");
+    expect(reelBrief("lesion")).toContain("cuánto tiempo estará fuera");
+    expect(reelBrief("general")).toContain("pregunta final");
   });
 
   it("maps a typical ChatGPT answer back: body, header, SEO fields, tags and photos", async () => {
@@ -138,7 +150,7 @@ describe("ChatGPT round-trip contract", () => {
     expect(html).toContain("nx-win-a");                 // 45 > 42 highlights Millonarios
     expect(html).not.toContain('<span class="nx-v-title">Lo que debes saber</span>'); // no repeated label
     expect(html).toContain('style="width:100%;');         // top scorer fills the bar
-    expect(html).toContain("Fuente: Dimayor");
+    expect(html).toContain('<span class="nx-prov nx-prov-fuente">Fuente</span>Dimayor');
     expect(html).not.toContain(":::");
     expect(html).not.toContain("NOCHE AZUL");            // an empty image slot is never published
     const image = parsed.blocks[4] as Extract<(typeof parsed.blocks)[number], { type: "image" }>;
@@ -156,10 +168,32 @@ describe("ChatGPT round-trip contract", () => {
     expect(again).not.toContain("[IMAGEN");
   });
 
-  it("drops unusable fences and never leaks the ::: syntax", async () => {
+  it("flags unusable fences for the editor (never silently lost) and never leaks the ::: syntax", async () => {
     const { fromMarkdown: parse } = await import("./markdown");
     const parsed = parse(["Texto.", "", ":::barras Vacío", "sin separador", ":::", "", "Fin."].join("\n"), []);
     expect(parsed.visuals).toBe(0);
-    expect(serialize(parsed.blocks)).toBe("<article><p>Texto.</p><p>Fin.</p></article>");
+    const html = serialize(parsed.blocks);
+    expect(html).not.toContain(":::");
+    expect(html).toContain("<p>Texto.</p><p>[VERIFICAR: NEXUS no pudo leer el gráfico «barras Vacío»");
+    expect(html).toContain("sin separador]</p><p>Fin.</p></article>");
+  });
+});
+
+describe("visuals from the AI answer are never lost", () => {
+  it("reads a player card written as «Dato: valor» (how ChatGPT often writes it)", async () => {
+    const { fromMarkdown } = await import("./markdown");
+    const r = fromMarkdown("# T\n\nUno.\n\n:::ficha Duván Vergara\nPosición: Extremo\nClub: Racing Club\nEdad: 28 años\nGoles: 8\nFuente: ESPN\n:::\n\nDos.", []);
+    expect(r.visuals).toBe(1);
+    const html = (r.blocks.find((b) => b.type === "raw") as { html: string }).html;
+    expect(html).toContain("nx-fc-hero");
+    expect(html).toContain("<b>Vergara</b>");
+    expect(html).toContain("Racing Club");
+  });
+  it("keeps an unreadable visual as a [VERIFICAR] line instead of dropping it", async () => {
+    const { fromMarkdown } = await import("./markdown");
+    const r = fromMarkdown("# T\n\nUno.\n\n:::marcador\nsin datos que sirvan\n:::\n\nDos.", []);
+    const text = r.blocks.map((b) => ("html" in b ? (b as { html: string }).html : "")).join(" ");
+    expect(text).toContain("[VERIFICAR: NEXUS no pudo leer el gráfico «marcador»");
+    expect(text).toContain("sin datos que sirvan");
   });
 });

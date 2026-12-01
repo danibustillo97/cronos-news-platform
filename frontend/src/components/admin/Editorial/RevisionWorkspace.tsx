@@ -51,7 +51,24 @@ const ISSUE_ES: Record<string, string> = {
   evidence: "Faltan afirmaciones verificables",
   multimedia: "Falta la imagen de portada",
 };
+/** What exactly is wrong in the body (the backend says it in English, for developers). */
+function bodyDetail(detail: string): string {
+  const quoted = detail.match(/'([^']+)'/)?.[1];
+  if (/non-standard tag/.test(detail)) return `un bloque usa una etiqueta que el portal no admite${quoted ? ` (${quoted})` : ""}: vuelve a abrir ese gráfico con «Editar visual» y guárdalo`;
+  if (/unsupported attribute/.test(detail)) return `un gráfico trae un atributo no admitido${quoted ? ` (${quoted})` : ""}: ábrelo con «Editar visual» y guárdalo de nuevo`;
+  if (/not a public https URL/.test(detail)) return "una foto de un gráfico no está subida al portal: vuelve a subirla con el botón de foto";
+  if (/unsafe inline style/.test(detail)) return "un gráfico trae un estilo no permitido: ábrelo y guárdalo de nuevo";
+  if (/<article>/.test(detail)) return "falta el contenedor del artículo: guarda de nuevo la nota";
+  if (/no <p> paragraphs/.test(detail)) return "la nota no tiene párrafos de texto";
+  if (/div outside/.test(detail)) return "hay un bloque especial pegado que el portal no admite: bórralo";
+  if (/iframe/.test(detail)) return "hay un video embebido de una fuente no permitida (solo YouTube)";
+  if (/video/.test(detail)) return "hay un video con un enlace no válido";
+  if (/event-handler/.test(detail)) return "hay código pegado dentro del texto: bórralo";
+  return detail;
+}
+
 export function issueInSpanish(issue: ValidationIssue): string {
+  if (issue.check === "content_html") return `${ISSUE_ES.content_html}: ${bodyDetail(issue.detail)}`;
   return ISSUE_ES[issue.check] ?? issue.detail;
 }
 

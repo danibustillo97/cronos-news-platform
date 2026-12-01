@@ -208,3 +208,82 @@ def _table_rows(entries: list[dict]) -> list[dict]:
 @router.get("/standings/leagues")
 def list_standings_leagues() -> list[dict]:
     return [{"id": l, "name": LEAGUE_NAMES.get(l, l)} for l in _STANDINGS_TABS]
+
+
+# ── Team directory: crest + official colours ───────────────────────────────
+# Feeds the article visuals (lib/visual-engine/teams.ts): every chart that
+# names a club or national team wears its real crest and colours. ESPN's
+# own team pages expose them; we only reshape. Cached in-process (crests
+# and colours change once a season), so the portal pays one fetch per day.
+
+_TEAM_LEAGUES = [
+    # Order = priority on a name clash: Colombian clubs, then the big European
+    # leagues and national teams, then the rest ("Barcelona" is the Barça,
+    # not Barcelona SC; "Liverpool" is the English one).
+    "col.1", "esp.1", "eng.1", "ita.1", "ger.1", "fra.1", "uefa.champions",
+    "fifa.world", "fifa.worldq.conmebol", "conmebol.libertadores", "conmebol.sudamericana",
+    "arg.1", "bra.1", "mex.1", "usa.1", "por.1", "ned.1",
+]
+_TEAMS_TTL_SECONDS = 12 * 3600
+_teams_cache: dict[str, object] = {"at": 0.0, "rows": []}
+
+
+def _hex(value: object) -> str | None:
+    text = str(value or "").strip().lstrip("#")
+    return f"#{text.lower()}" if len(text) == 6 and all(c in "0123456789abcdefABCDEF" for c in text) else None
+
+
+def team_rows(payload: dict, league: str) -> list[dict]:
+    """ESPN /teams payload -> compact directory rows (teams without a crest are skipped)."""
+    rows = []
+    for league_block in (payload.get("sports") or [{}])[0].get("leagues") or []:
+        for item in league_block.get("teams") or []:
+            team = item.get("team") or {}
+            logos = team.get("logos") or []
+            default = next((l.get("href") for l in logos if "dark" not in (l.get("rel") or [])), None)
+            dark = next((l.get("href") for l in logos if "dark" in (l.get("rel") or [])), None)
+            if not team.get("id") or not (default or dark):
+                continue
+            rows.append({
+                "id": str(team["id"]),
+                "name": team.get("displayName") or team.get("name") or "",
+                "short": team.get("shortDisplayName") or "",
+                "abbr": team.get("abbreviation") or "",
+                "location": team.get("location") or "",
+                "logo": default or dark,
+                "logoDark": dark or default,
+                "color": _hex(team.get("color")),
+                "alt": _hex(team.get("alternateColor")),
+                "league": league,
+            })
+    return rows
+
+
+async def _fetch_teams(client: httpx.AsyncClient, league: str) -> list[dict]:
+    try:
+        res = await client.get(f"{_ESPN_BASE}/{league}/teams", timeout=8.0)
+        res.raise_for_status()
+        return team_rows(res.json(), league)
+    except Exception:
+        return []  # one league down never empties the directory
+
+
+@router.get("/teams")
+async def get_teams(response: Response) -> list[dict]:
+    now = datetime.now().timestamp()
+    rows = _teams_cache["rows"]
+    if not rows or now - float(_teams_cache["at"]) > _TEAMS_TTL_SECONDS:
+        async with httpx.AsyncClient() as client:
+            batches = await asyncio.gather(*(_fetch_teams(client, l) for l in _TEAM_LEAGUES))
+        seen: set[str] = set()
+        fresh = []
+        for batch in batches:
+            for row in batch:
+                if row["id"] not in seen:
+                    seen.add(row["id"])
+                    fresh.append(row)
+        if fresh:
+            _teams_cache.update(at=now, rows=fresh)
+            rows = fresh
+    response.headers["Cache-Control"] = "public, max-age=3600, stale-while-revalidate=86400"
+    return list(rows)  # type: ignore[arg-type]

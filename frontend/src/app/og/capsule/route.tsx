@@ -2,7 +2,7 @@
 // admin preview, TikTok photo carousels and the slideshow video.
 // GET /og/capsule?kind=leyenda&title=…&subject=…&year=1990&day=09-05&text=…&image=https://…&i=0&n=4
 // Story reels (kind=noticia) also take chart=<::: source> (a chart slide,
-// see chart.tsx) and sp=<sponsor name> / spl=<sponsor logo https URL>.
+// see chart.tsx), chip=<story type label> and sp=<sponsor name> / spl=<sponsor logo https URL>.
 // Lives outside /api on purpose (/api/* is proxied to FastAPI).
 // Keeps text inside TikTok's safe area: nothing important in the bottom
 // ~420px (caption/music bar) or the right ~170px (like/comment/share column).
@@ -67,6 +67,7 @@ export async function GET(request: Request) {
   const visual = chartSource ? visualFromSource(chartSource.slice(0, 3000)) : null;
   const sponsor = clip(q.get("sp") ?? "", 32);
   const sponsorLogo = safeImage(q.get("spl"));
+  const chipLabel = kind === "noticia" ? clip((q.get("chip") ?? "").toUpperCase(), 20) || style.chip : style.chip;
   const i = Math.max(0, Number(q.get("i") ?? 0) || 0);
   const n = Math.min(8, Math.max(1, Number(q.get("n") ?? 1) || 1));
   const cover = i === 0;
@@ -105,7 +106,7 @@ export async function GET(request: Request) {
           <div style={{ display: "flex", alignItems: "center", gap: 14, fontSize: 40, fontWeight: 900, letterSpacing: -1 }}>
             <span style={{ color: "#facc15", fontSize: 50 }}>⚡</span> NEXUS
           </div>
-          <div style={{ display: "flex", padding: "12px 26px", borderRadius: 999, background: style.accent, color: "#0a0a0a", fontSize: 30, fontWeight: 900, letterSpacing: 3 }}>{style.chip}</div>
+          <div style={{ display: "flex", padding: "12px 26px", borderRadius: 999, background: style.accent, color: "#0a0a0a", fontSize: 30, fontWeight: 900, letterSpacing: 3 }}>{chipLabel}</div>
         </div>
 
         {/* sponsor: top-left corner under the brand, never over the information */}

@@ -17,7 +17,12 @@ export default function PrivacyPolicy() {
           <h1 className="text-3xl font-bold text-neutral-900 mb-2">
             Política de Privacidad
           </h1>
-          <p className="text-neutral-500 mb-8">Última actualización: 11 de mayo de 2026</p>
+          <p className="text-neutral-500 mb-4">Última actualización: 30 de noviembre de 2026</p>
+          <p className="mb-8 rounded-xl bg-neutral-50 p-4 text-neutral-700">
+            El tratamiento de tus datos personales se rige por nuestra{' '}
+            <Link href="/tratamiento-de-datos" className="font-semibold text-neutral-900 underline">Política de Tratamiento de Datos Personales</Link>{' '}
+            (Ley 1581 de 2012), donde están el responsable, las finalidades, tus derechos y cómo ejercerlos. Este resumen no la reemplaza.
+          </p>
 
           <div className="space-y-6 text-neutral-700 leading-relaxed">
             <section>
@@ -37,7 +42,7 @@ export default function PrivacyPolicy() {
             <section>
               <h2 className="text-xl font-semibold text-red-600 mb-3">2. Información que recopilamos</h2>
               <ul className="list-disc pl-5 space-y-2">
-                <li>Información de registro: nombre, correo electrónico, foto de perfil.</li>
+                <li>Cuenta de lector (NEXUS FAN ID): correo electrónico, nombre de usuario, nombre visible y equipo favorito opcionales, avatar elegido entre los disponibles, participación y autorizaciones.</li>
                 <li>Información de TikTok: open_id, nombre de usuario, avatar público y tokens de acceso (solo si conectas tu cuenta).</li>
                 <li>Contenido que creas: videos, imágenes, textos.</li>
                 <li>Datos técnicos: dirección IP, navegador, cookies esenciales.</li>
@@ -62,7 +67,8 @@ export default function PrivacyPolicy() {
               <ul className="list-disc pl-5 space-y-2">
                 <li>Acceder a tus datos personales.</li>
                 <li>Corregir información inexacta.</li>
-                <li>Solicitar eliminación de tu cuenta.</li>
+                <li>Solicitar eliminación de tu cuenta (puedes hacerlo tú mismo desde <Link href="/cuenta" className="underline">Mi FAN ID</Link>).</li>
+                <li>Revocar tu autorización y presentar consultas o reclamos con el <Link href="/tratamiento-de-datos#s6" className="underline">formulario de habeas data</Link>.</li>
                 <li>Desconectar integración con TikTok.</li>
               </ul>
             </section>
@@ -77,7 +83,8 @@ export default function PrivacyPolicy() {
 
             <div className="border-t border-neutral-200 pt-6 mt-8 text-sm text-neutral-500">
               <p>
-                Esta política cumple con GDPR, CCPA y la Ley 1581 de 2012 de Colombia.
+                El tratamiento de datos personales en Colombia se rige por la Ley 1581 de 2012 y el Decreto 1377 de 2013; consulta la{' '}
+                <Link href="/tratamiento-de-datos" className="underline">Política de Tratamiento de Datos Personales</Link>.
               </p>
             </div>
           </div>
@@ -89,6 +96,7 @@ export default function PrivacyPolicy() {
             <Link href="/" className="hover:text-red-600 transition">Inicio</Link>
             <Link href="/privacy" className="text-red-600">Privacidad</Link>
             <Link href="/terms" className="hover:text-red-600 transition">Términos</Link>
+            <Link href="/tratamiento-de-datos" className="hover:text-red-600 transition">Tratamiento de datos</Link>
           </div>
         </footer>
       </main>

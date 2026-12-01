@@ -5,6 +5,8 @@
 
 import { unwrapAnswer, withCopyPaste } from "@/lib/chatgpt";
 import { cleanInline, newId, plainText, type Block } from "./blockModel";
+import { visualPromptSection } from "@/lib/visual-engine/prompt";
+import { CONTEXT_LABEL, readStory, type StoryContext } from "@/lib/visual-engine/intel";
 import { parseVisual, renderVisual, VISUAL_CLOSE, VISUAL_OPEN, visualKind, visualSource, visualSourceFromHtml } from "./visuals";
 
 const MEDIA_TYPES = new Set<Block["type"]>(["image", "embed", "placeholder", "divider", "raw"]);
@@ -24,6 +26,42 @@ export const SEO_DELIMITER = "=== SEO ===";
 export const COVER_DELIMITER = "=== PORTADA ===";
 export const REEL_DELIMITER = "=== REEL ===";
 
+const REEL_BEATS: Partial<Record<StoryContext, string[]>> = {
+  final: ["gancho: lo que se juega en la final (título, estrella, ascenso), con un dato", "cuándo y dónde: fecha y hora de la ida y la vuelta, estadio", "GRÁFICO del itinerario o del estadio", "los últimos duelos entre los dos", "GRÁFICO del historial o del camino a la final", "la clave de la serie: el jugador o la ventaja que puede decidirla"],
+  cronica: ["gancho: el momento que decidió el partido (minuto o dato), nunca el titular", "cómo se dio esa jugada, en una frase", "GRÁFICO del resultado o del flujo del partido", "la figura del partido y su número", "otro GRÁFICO que explique por qué ganó", "qué significa en la tabla o qué viene"],
+  previa: ["gancho: lo que está en juego en este partido", "cómo llega cada uno (su racha real)", "GRÁFICO de la racha, el historial o la probabilidad", "la clave del duelo: el jugador o la zona donde se decide", "hora, estadio y dónde verlo"],
+  fichaje: ["gancho: quién llega y por qué es un golpe, con un dato", "quién es: posición, edad, de dónde viene y sus números", "GRÁFICO de su ficha técnica o su temporada", "la operación: monto y años SOLO si son oficiales, frente a los fichajes del club", "GRÁFICO de su evolución o de la comparación con el titular del puesto", "qué cambia en el equipo con él", "cuándo puede debutar y contra quién"],
+  mercado: ["gancho: quién lo quiere y por qué ahora, con quién lo informa", "quién es en números: edad, posición, partidos, titularidades y goles de la temporada", "GRÁFICO de su ficha técnica", "el precio: valor de mercado y lo que se negocia según quien lo informa", "GRÁFICO de la línea de tiempo del rumor o del precio frente a traspasos comparables", "qué hueco taparía en el equipo", "qué falta para que se cierre y la próxima fecha clave"],
+  lesion: ["gancho: cuánto tiempo estará fuera", "qué le pasó y cuándo, según el parte oficial", "GRÁFICO de lo que el equipo pierde (sus números)", "quién lo reemplaza o cómo se reorganiza el equipo", "fecha probable de regreso y partidos que se pierde"],
+  polemica: ["gancho: la jugada en una frase, en presente", "la secuencia exacta: qué pasó y qué se decidió", "qué dice el reglamento", "qué dijeron los protagonistas (cita textual corta)", "qué consecuencia tuvo en el partido"],
+  record: ["gancho: la cifra del récord", "a quién superó o iguala y desde cuándo", "GRÁFICO del camino al récord o del ranking", "el contexto: en cuántos partidos o temporadas", "lo próximo que puede romper"],
+  historica: ["gancho: la comparación en una frase con dato", "GRÁFICO de la comparación", "en qué gana cada uno", "el matiz que cambia la lectura"],
+  clasificacion: ["gancho: cómo quedó la pelea en una frase con puntos", "GRÁFICO de la tabla", "quién depende de sí mismo y quién no", "los partidos que lo definen"],
+  trayectoria: ["gancho: el dato que resume su carrera", "de dónde viene", "GRÁFICO de su evolución o sus números", "su momento más alto", "qué sigue para él"],
+  declaraciones: ["gancho: la frase más fuerte, textual y corta, con quién la dijo", "el contexto: por qué lo dijo", "la segunda frase importante", "qué responde la otra parte o qué cambia"],
+};
+
+/** The reel section of the brief: structure by story type, written to be read aloud. */
+export function reelBrief(context: StoryContext): string {
+  const beats = REEL_BEATS[context] ?? ["gancho: el dato más fuerte de la noticia, nunca el titular", "el hecho principal con quién, qué y cuándo", "GRÁFICO más impactante de la noticia", "el contexto que nadie más da", "qué viene ahora"];
+  const lines = [...beats, "pregunta final: concreta sobre ESTA noticia, con dos opciones (A o B) para que comenten"];
+  return `Guion de un reel vertical de 65 a 85 segundos (TikTok solo paga videos de más de 1 minuto; Facebook acepta hasta 90). Cada diapositiva la LEE EN VOZ ALTA un narrador y aparece como subtítulo, así que escribe como se habla.
+Arco narrativo de esta noticia (${CONTEXT_LABEL[context].toLowerCase()}), repartido en las 9 a 11 diapositivas (un punto puede ocupar una o dos):
+${lines.map((b, i) => `${i + 1}: ${b}`).join("\n")}
+
+Reglas del reel:
+- Formato de cada línea: «número: texto». Para un gráfico: «número: GRÁFICO n: lo que dice el narrador sobre ese gráfico» (n = el visual n de la noticia, en orden de aparición). La frase del gráfico dice QUÉ SIGNIFICA su dato principal, con ese número (máximo 22 palabras); nunca lee la tabla entera.
+- De 9 a 11 diapositivas, con 2 o 3 gráficos repartidos (nunca dos gráficos seguidos, nunca un gráfico de primero). Si los datos no alcanzan para 9 diapositivas con datos reales, haz menos: nunca relleno.
+- TONO: un periodista deportivo costeño de élite contándole la noticia a un amigo: cercano, con calor y ritmo, seguro de cada dato. Frases cortas que respiran: pon una coma donde el narrador debe tomar aire y un punto donde cierra la idea (el narrador hace esas pausas). Verbos fuertes y concretos; sin muletillas, sin «bueno», sin «pues».
+- El gancho tiene máximo 10 palabras; las demás, de 12 a 22 palabras. Una idea por diapositiva.
+- HILO CONDUCTOR: el reel cuenta UNA historia de principio a fin. Cada diapositiva continúa la anterior (causa → efecto, antes → después, pregunta → respuesta) y lo que dice el narrador es exactamente lo que se ve en pantalla en ese momento.
+- Cada diapositiva aporta un dato NUEVO: nada se repite entre diapositivas, ni con el titular, ni con la entradilla. No empieces dos diapositivas con la misma palabra.
+- Habla natural: sin paréntesis, sin siglas raras, sin emojis, sin hashtags, sin comillas largas. Los números como se escriben normalmente (2026/27, 3-1, 45'): el narrador ya sabe leerlos.
+- PROHIBIDO: «¿Tú qué opinas?», «no te lo pierdas», «increíble», «impresionante», «atención», «lo que pasó», «te contamos», «en este video», «sin duda», «histórico» o «épico» sin un dato que lo pruebe.
+- Solo datos confirmados de la noticia; si falta un dato, quita la diapositiva en lugar de inventarla.
+Pie: texto del post (máximo 150 caracteres, distinto al gancho) y 4 a 6 hashtags de equipos, jugadores y competición.`;
+}
+
 /**
  * Brief for ChatGPT written the way a newsroom of veterans (20–30 years:
  * editor-in-chief, data journalist, visual editor, social editor) briefs a
@@ -36,10 +74,12 @@ export function buildAiPrompt(ctx: PromptContext): string {
     ? ctx.sources.map((s, i) => `${i + 1}. ${s.name}${s.url ? ` — ${s.url}` : ""}`).join("\n")
     : "(sin fuente registrada: trabaja solo con los datos del texto)";
   const source = ctx.sources[0]?.name ?? "la fuente";
+  const paragraphs = ctx.blocks.filter((b) => b.type === "paragraph").map((b) => plainText((b as { html: string }).html)).filter(Boolean);
+  const story = readStory({ title: ctx.title, excerpt: ctx.excerpt, paragraphs });
   return withCopyPaste(`Eres la mesa editorial de NEXUS, un medio digital que compite con ESPN, The Athletic, Marca y El Tiempo. La mesa la forman: un editor jefe con 30 años cerrando portadas, un periodista de datos con 25 años convirtiendo estadísticas en historias, un editor visual que diseña infografías para medios de referencia y un editor de redes que hace reels virales. Hoy es ${ctx.today}. El medio publica ${ctx.contentLabel} para lectores de Colombia y Latinoamérica.
 
 MISIÓN
-Convierte el material de abajo en una pieza LISTA PARA PUBLICAR sin tocar nada: precisa, original, muy visual y posicionable en Google News y Discover. NEXUS rompe el portal de «leer y leer»: el lector entiende la noticia de un vistazo gracias a cifras, gráficos y comparativas, y el texto aporta el contexto.
+El material de abajo es solo el punto de partida. Tu trabajo es convertirlo en LA pieza de referencia sobre este tema: la que el lector guarda y comparte porque trae todo lo que necesita saber, mejor contado que en cualquier otro medio. Primero piensa qué necesita saber alguien que sigue esta historia (abajo tienes la estructura y la lista de datos de este tipo de noticia), investiga esos datos y después escribe. Lista para publicar sin tocar nada: precisa, original, muy visual y posicionable en Google News y Discover. NEXUS rompe el portal de «leer y leer»: el lector entiende la noticia de un vistazo gracias a cifras, gráficos y comparativas, y el texto aporta el contexto y la emoción.
 
 PERIODISMO (innegociable)
 1. Cero invención. Usa los hechos del material. Si tienes búsqueda web, confirma cifras y fechas en fuentes oficiales o medios de referencia.
@@ -49,71 +89,20 @@ PERIODISMO (innegociable)
 5. Primer párrafo de máximo 40 palabras: qué, quién, cuándo y dónde, con la palabra clave.
 6. Aporta lo que otros no: contexto, antecedentes, rachas, comparación con temporadas o rivales, y cierra con «qué viene» (próximo partido, fecha, rival o consecuencia).
 7. Estilo: español neutro, frases de 15–20 palabras, párrafos de 2–3 frases, voz activa, cero relleno y cero clickbait.
+8. Cero repetición: titular, entradilla, primer párrafo y subtítulos dicen cosas DISTINTAS. Ninguna idea ni frase aparece dos veces; varía los verbos (no «confirmó» ni «aseguró» más de una vez) y no cierres párrafos con la misma fórmula.
 
-VISUALES NATIVOS (el corazón de NEXUS: 4 a 6 por noticia)
-NEXUS es un medio visual: la noticia se cuenta con gráficos y el texto aporta el contexto. Se dibujan como gráficos animados en la página (no son imágenes). Ponlos entre párrafos, donde cada uno aporte, con estos formatos EXACTOS:
+NARRATIVA ÉPICA (lo que convierte un dato en una historia, sin inventar nada)
+- El titular promete algo concreto y la nota lo cumple: tensión + dato + protagonista («Junior se juega la novena estrella ante un Medellín que no pierde hace 9 partidos»), nunca un resumen plano ni clickbait.
+- La entradilla dice por qué esto importa HOY: lo que está en juego (dinero, historia, orgullo, un título, una rivalidad).
+- El primer párrafo abre con el hecho más fuerte, contado con ritmo; después, la nota avanza como un relato: cada sección responde la pregunta que dejó la anterior.
+- Subtítulos que cuentan algo («Un delantero de 14 goles por 18 millones», nunca «Contexto» o «Conclusión»).
+- El contexto que nadie más da: el precedente histórico, la comparación que sorprende, el dato que cambia la lectura.
+- Voz de periodista de élite: criterio, verbos fuertes, frases que suenan bien leídas en voz alta. Los adjetivos («histórico», «brutal», «épico») solo cuando un dato los respalda en la misma frase.
+- Cierre con peso: qué viene, cuándo y por qué el lector debe estar pendiente.
+- Una salvedad se dice UNA vez y en su lugar («Junior no ha presentado oferta formal, según el propio Char»). Repetir «no está confirmado», «no representa un acuerdo» o «por ahora» en cada párrafo es relleno: cada párrafo debe traer un dato nuevo.
+- La noticia es el protagonista, no el formato: si un dirigente habló de un jugador, el lector quiere saber quién es ese jugador, cuánto rinde, cuánto vale y qué tan real es que llegue.
 
-:::clave Lo que debes saber
-Punto clave en una frase
-Otro punto clave
-:::
-
-:::marcador Nombre del partido
-Equipo local | 2
-Equipo visitante | 1
-23' | Gol de Jugador
-51' | Expulsión de Jugador
-:::
-
-:::destacado
-45 | el dato más fuerte de la noticia, explicado en una frase
-:::
-
-:::cifras Título corto
-27 | goles en 25 partidos
-1,08 | goles por partido
-:::
-
-:::comparativa Equipo A vs Equipo B
-Puntos | 45 | 42
-Goles a favor | 40 | 44
-Goles en contra | 18 | 25
-:::
-
-:::barras Título del ranking
-Nombre o equipo | 27
-Nombre o equipo | 24
-Fuente: medio u organismo
-:::
-
-:::porcentaje Título
-Posesión | 58
-Precisión de pase | 84
-:::
-
-:::racha Últimos 5 partidos
-Equipo A | G G E P G
-Equipo B | P E G G G
-:::
-
-:::tabla Título
-Pos | Equipo | PJ | Pts
-1 | Equipo | 18 | 40
-2 | Equipo | 18 | 37
-:::
-
-:::cronologia Título
-12 de marzo de 2024 | Lo que pasó
-2025 | Lo que pasó
-:::
-
-Reglas de los visuales:
-- Justo después del primer párrafo va un :::clave de 3 a 4 puntos.
-- Partido jugado: :::marcador con los goles y momentos clave. Antes de un partido: :::racha y :::comparativa.
-- Siempre que exista, un :::destacado con la cifra más potente.
-- Elige el visual que mejor cuente cada dato: ranking → barras; duelo → comparativa; proporción → porcentaje; posiciones → tabla; historia → cronologia.
-- Solo datos reales y confirmados; los números en la columna de valor (puedes añadir %, M, €). De 2 a 8 filas por visual. En :::racha usa G (ganó), E (empató), P (perdió).
-- Nada de texto dentro de los ::: fuera de las filas y una línea opcional «Fuente:».
+${visualPromptSection(source, story.context, ctx.title)}
 
 SEO
 - Palabra clave principal: «${ctx.keyword || "elige la más buscada del tema"}» (cámbiala si hay una mejor; debe ser lo que la gente busca en Google).
@@ -143,14 +132,7 @@ Escena: la imagen de portada más impactante para esta noticia, concreta (lugar,
 Texto en imagen: máximo 6 palabras en mayúsculas, el golpe de la noticia.
 
 ${REEL_DELIMITER}
-1: gancho que frena el scroll (máximo 8 palabras)
-2: el hecho principal (máximo 22 palabras)
-3: GRÁFICO 2
-4: GRÁFICO 3
-5: qué viene ahora (máximo 22 palabras)
-6: pregunta para que comenten
-(«GRÁFICO n» pone en el reel el visual número n de la noticia, contando en orden de aparición; usa los 2 o 3 más impactantes. Máximo 8 diapositivas.)
-Pie: texto del post para TikTok (máximo 150 caracteres) y 4–6 hashtags
+${reelBrief(story.context)}
 
 FUENTES DEL MATERIAL
 ${sources}
@@ -217,6 +199,23 @@ export function toMarkdown(title: string, excerpt: string, blocks: Block[]): str
   return out.filter((line) => line.trim()).join("\n\n") + "\n";
 }
 
+const PROVENANCE_LINE = /^(fuente|oficial|c[aá]lculo)\s*:/i;
+
+/**
+ * Label/value visuals (ficha, estadio) also accept "Posición: Extremo" rows —
+ * the way ChatGPT often writes a player card — read as "Posición | Extremo".
+ */
+function labelValueRows(kind: string, lines: string[]): string[] {
+  const k = visualKind(kind);
+  if (k !== "ficha" && k !== "estadio") return lines;
+  return lines.map((line) => {
+    const t = line.replace(/^\s*[-*•]\s+/, "").replace(/\*\*/g, "");
+    if (t.includes("|") || PROVENANCE_LINE.test(t)) return line;
+    const m = t.match(/^([^:|]{1,40}):\s+(.+)$/);
+    return m ? `${m[1].trim()} | ${m[2].trim()}` : line;
+  });
+}
+
 function escapeHtml(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
@@ -241,8 +240,12 @@ export type ParsedSeo = {
 };
 
 export type ParsedCover = { scene?: string; text?: string };
-/** chart: a ::: chart source; the slide shows that chart (blocks/visuals.ts). */
-export type ReelSlide = { text: string; chart?: string };
+/**
+ * One reel slide. chart: a ::: chart source drawn as the whole slide (blocks/visuals.ts).
+ * image: undefined = the story's photos rotate in; null = brand background; a URL = that photo.
+ * seconds: fixed on-screen time (else computed from the text). beat: narrative role (reelStory.ts).
+ */
+export type ReelSlide = { text: string; chart?: string; image?: string | null; seconds?: number; beat?: string };
 export type ParsedReel = { slides: ReelSlide[]; caption: string };
 
 export type ParsedArticle = {
@@ -301,7 +304,8 @@ function parseCover(lines: string[]): ParsedCover {
   return cover;
 }
 
-const CHART_REF = /^\[?\s*GR[AÁ]FICO\s*(\d+)\s*\]?\.?$/i;
+/** "GRÁFICO 2" or "GRÁFICO 2: what the narrator says over it". */
+const CHART_REF = /^\[?\s*GR[AÁ]FICO\s*(\d+)\s*\]?\s*(?:[:.\-–—]\s*(.*))?$/i;
 
 /** Reel lines; "GRÁFICO n" slides are resolved against the answer's charts by the caller. */
 function parseReel(lines: string[]): (ParsedReel & { refs: Map<number, number> }) | null {
@@ -316,7 +320,7 @@ function parseReel(lines: string[]): (ParsedReel & { refs: Map<number, number> }
       const text = numbered[2].trim();
       const ref = text.match(CHART_REF);
       if (ref) refs.set(slides.length, Number(ref[1]));
-      slides.push({ text: ref ? "" : text });
+      slides.push({ text: ref ? (ref[2] ?? "").trim() : text });
       continue;
     }
     const kv = keyValue(line);
@@ -325,6 +329,29 @@ function parseReel(lines: string[]): (ParsedReel & { refs: Map<number, number> }
     if (/^#\w/.test(line) && caption) caption = `${caption} ${line}`; // hashtags on their own line
   }
   return slides.length ? { slides, caption, refs } : null;
+}
+
+/** "GRÁFICO n" slides become that chart (refs to charts that don't exist are dropped). */
+function resolveReel(draft: ParsedReel & { refs: Map<number, number> }, charts: string[]): ParsedReel | null {
+  const slides = draft.slides.flatMap((slide, i) => {
+    const n = draft.refs.get(i);
+    if (n === undefined) return slide.text ? [slide] : [];
+    const chart = charts[n - 1];
+    // The line after "GRÁFICO n:" is what the narrator says over that chart.
+    return chart ? [{ text: slide.text, chart }] : [];
+  }).slice(0, 12);
+  return slides.length ? { slides, caption: draft.caption } : null;
+}
+
+/**
+ * A reel script pasted on its own (the answer to the reel prompt): numbered
+ * lines, "GRÁFICO n: …" lines over the article's charts (in article order),
+ * "Pie: …". Code fences and a "=== REEL ===" header are tolerated.
+ */
+export function parseReelScript(text: string, charts: string[]): ParsedReel | null {
+  const lines = text.replace(/\r/g, "").replace(/```[a-z]*\n?/gi, "").split("\n").filter((l) => !SECTION_HEADER.test(l));
+  const draft = parseReel(lines);
+  return draft ? resolveReel(draft, charts) : null;
 }
 
 function slugify(value: string): string {
@@ -400,6 +427,23 @@ export function fromMarkdown(input: string, previous: Block[] = []): ParsedArtic
     list = null;
   };
   const flush = () => { flushParagraph(); flushList(); };
+  /**
+   * A ::: block -> native visual. One NEXUS can't read is NEVER dropped in silence:
+   * it stays as a [VERIFICAR …] line with its rows, so the editor sees it, fixes it
+   * in the visual studio, and publishing waits until it's resolved.
+   */
+  const drawFence = (f: { kind: string; title: string; lines: string[] }) => {
+    flush();
+    const visual = parseVisual(f.kind, f.title, labelValueRows(f.kind, f.lines));
+    if (visual) {
+      blocks.push({ id: newId(), type: "raw", html: renderVisual(visual) });
+      visuals += 1;
+      chartSources.push(visualSource(visual));
+      return;
+    }
+    const rows = f.lines.filter(Boolean).join(" / ");
+    blocks.push({ id: newId(), type: "paragraph", html: escapeHtml(`[VERIFICAR: NEXUS no pudo leer el gráfico «${f.kind}${f.title ? ` ${f.title}` : ""}». Créalo con «Agregar visual» y borra esta línea. Filas: ${rows}]`) });
+  };
 
   for (const raw of lines) {
     const line = raw.trim();
@@ -407,8 +451,7 @@ export function fromMarkdown(input: string, previous: Block[] = []): ParsedArtic
     // ::: chart fences (blocks/visuals.ts)
     if (fence) {
       if (VISUAL_CLOSE.test(line)) {
-        const visual = parseVisual(fence.kind, fence.title, fence.lines);
-        if (visual) { blocks.push({ id: newId(), type: "raw", html: renderVisual(visual) }); visuals += 1; chartSources.push(visualSource(visual)); }
+        drawFence(fence);
         fence = null;
       } else {
         fence.lines.push(line);
@@ -475,23 +518,11 @@ export function fromMarkdown(input: string, previous: Block[] = []): ParsedArtic
     flushList();
     paragraph.push(line);
   }
-  if (fence) { // unclosed fence at the end of the answer: still try to draw it
-    const visual = parseVisual(fence.kind, fence.title, fence.lines);
-    if (visual) { blocks.push({ id: newId(), type: "raw", html: renderVisual(visual) }); visuals += 1; chartSources.push(visualSource(visual)); }
-  }
+  if (fence) drawFence(fence); // unclosed fence at the end of the answer: still try to draw it
   flush();
 
   // Reel: "GRÁFICO n" slides become that chart; refs to charts that don't exist are dropped.
-  let reel: ParsedReel | null = null;
-  if (reelDraft) {
-    const slides = reelDraft.slides.flatMap((slide, i) => {
-      const n = reelDraft.refs.get(i);
-      if (n === undefined) return slide.text ? [slide] : [];
-      const chart = chartSources[n - 1];
-      return chart ? [{ text: "", chart }] : [];
-    }).slice(0, 8);
-    reel = slides.length ? { slides, caption: reelDraft.caption } : null;
-  }
+  const reel = reelDraft ? resolveReel(reelDraft, chartSources) : null;
 
   // Media the new text didn't mention is kept at the end -- never silently lost.
   const leftover = media.filter((_, i) => !used.has(i));

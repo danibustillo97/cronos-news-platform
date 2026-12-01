@@ -10,7 +10,7 @@ import { plainText, type Block } from "./blockModel";
 import type { ParsedReel, ReelSlide } from "./markdown";
 import { visualSourceFromHtml } from "./visuals";
 
-export const REEL_MAX_SLIDES = 8;
+export const REEL_MAX_SLIDES = 12;
 const MAX_CHARTS = 4;
 
 export interface Sponsor { name: string; logo: string | null }
@@ -64,8 +64,8 @@ export function buildArticleReel(title: string, excerpt: string, blocks: Block[]
   return { slides: slides.slice(0, REEL_MAX_SLIDES), caption };
 }
 
-/** Reel -> what /og/capsule and the video renderer draw. Photos rotate across text slides. */
-export function reelRender(reel: ParsedReel, images: string[], sponsor: Sponsor | null = null): ReelRender {
+/** Reel -> what /og/capsule and the video renderer draw. Photos rotate across text slides unless a slide picks its own. */
+export function reelRender(reel: ParsedReel, images: string[], sponsor: Sponsor | null = null, chip?: string): ReelRender {
   const photos = images.filter((url) => /^https:\/\//.test(url));
   const slides = reel.slides.slice(0, REEL_MAX_SLIDES);
   const hook = slides[0]?.chart ? "" : slides[0]?.text ?? "";
@@ -76,11 +76,16 @@ export function reelRender(reel: ParsedReel, images: string[], sponsor: Sponsor 
     subject: "",
     year: null,
     day: "",
+    chip: chip?.trim() ? chip.trim().toUpperCase().slice(0, 20) : undefined,
     sponsor: sponsor && (sponsor.name.trim() || sponsor.logo) ? { name: sponsor.name.trim(), logo: sponsor.logo } : null,
     slides: slides.map((slide, i) => {
-      if (slide.chart) return { text: "", image: null, chart: slide.chart };
-      const image = photos.length ? photos[photo++ % photos.length] : null;
-      return { text: i === 0 ? "" : clip(slide.text, 220), image };
+      const seconds = slide.seconds && slide.seconds > 0 ? Math.min(15, Math.max(1.5, slide.seconds)) : undefined;
+      const timing = seconds ? { seconds } : {};
+      if (slide.chart) return { text: "", image: null, chart: slide.chart, ...timing };
+      const image = slide.image !== undefined
+        ? (slide.image && /^https:\/\//.test(slide.image) ? slide.image : null)
+        : photos.length ? photos[photo++ % photos.length] : null;
+      return { text: i === 0 ? "" : clip(slide.text, 220), image, ...timing };
     }),
   };
 }

@@ -13,6 +13,7 @@ import AdminDashboard from "@/components/admin/AdminDashboard";
 import AdminSeoTags from "@/components/admin/AdminSeoTags";
 import AdminProviders from "@/components/admin/AdminProviders";
 import AdminAds from "@/components/admin/AdminAds";
+import AdminCommunity from "@/components/admin/Community/AdminCommunity";
 import NexusStudioView from "@/components/admin/NexusStudio/NexusStudioView";
 import BroadcasterHub from "@/components/admin/Broadcaster/BroadcasterHub";
 import EditorialView from "@/components/admin/Editorial/EditorialView";
@@ -23,7 +24,7 @@ import { useAdminSessionSync } from "@/lib/adminSession";
 import { View } from "@/types/admin";
 
 const NAVIGABLE_VIEWS: View[] = [
-  "dashboard", "editorial", "nexus_studio", "broadcaster", "distribution", "tags_seo", "providers", "ads",
+  "dashboard", "editorial", "nexus_studio", "broadcaster", "distribution", "tags_seo", "providers", "ads", "community",
 ];
 
 function isNavigableView(value: string | null): value is View {
@@ -91,6 +92,7 @@ export default function AdminPage() {
       case "tags_seo": return "SEO Intelligence";
       case "providers": return "Providers";
       case "ads": return "Publicidad";
+      case "community": return "Comunidad";
       default: return "CRONOS";
     }
   }, [visibleView]);
@@ -105,6 +107,7 @@ export default function AdminPage() {
       case "tags_seo": return <AdminSeoTags />;
       case "providers": return <AdminProviders />;
       case "ads": return <AdminAds />;
+      case "community": return <AdminCommunity />;
       default: return null;
     }
   };
