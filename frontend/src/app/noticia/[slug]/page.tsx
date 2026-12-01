@@ -77,7 +77,13 @@ export default async function Page({ params }: PageProps) {
   const authorName = publicAuthorName(news.author);
   const authorEntity = authorName === 'Nexus News'
     ? { '@type': 'Organization', name: authorName, url: 'https://www.nexusnews.info/about' }
-    : { '@type': 'Person', name: authorName };
+    : {
+        '@type': 'Person',
+        name: authorName,
+        ...(authorName === 'Danilo Bustillo'
+          ? { url: 'https://www.nexusnews.info/equipo/danilo-bustillo' }
+          : {}),
+      };
 
   const jsonLd: Record<string, unknown> = {
     '@context': 'https://schema.org',
