@@ -127,7 +127,7 @@ export default async function Page({ params }: PageProps) {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: jsonLdScript(jsonLd) }}
       />
-      <ArticleClient news={news} />
+      <ArticleClient news={safeNews} />
     </>
   );
 }
