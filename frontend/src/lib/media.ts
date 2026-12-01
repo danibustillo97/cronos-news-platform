@@ -41,7 +41,7 @@ export function imageSource(url: string | null | undefined): { src: string; dire
  */
 export function safeEditorialImageUrl(url: string | null | undefined): string | null {
   if (!url) return null
-  if (url.startsWith('/') && !url.startsWith('//')) return url
+  if (url.startsWith('/') && !url.startsWith('//') && !url.startsWith('/api/')) return url
   try {
     const parsed = new URL(url)
     const configuredHost = process.env.NEXT_PUBLIC_SUPABASE_URL
