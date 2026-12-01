@@ -53,6 +53,13 @@ export default function AboutPage() {
           al impacto del dato. Consulta nuestra <Link href="/corrections" className="font-semibold text-[#FACC15] underline underline-offset-4">Política de Correcciones</Link>.
         </p>
       </section>
+      <section className="mt-10 border-t border-white/10 pt-8">
+        <h2 className="text-xl font-bold text-white">Dirección editorial</h2>
+        <p className="mt-3 leading-relaxed text-neutral-300">
+          NEXUS News es fundado y dirigido editorialmente por Danilo Bustillo. Puedes conocer su responsabilidad
+          dentro del proyecto en el <Link href="/equipo/danilo-bustillo" className="font-semibold text-[#FACC15] underline underline-offset-4">perfil de dirección editorial</Link>.
+        </p>
+      </section>
       <nav aria-label="Explorar NEXUS News" className="mt-10 flex flex-wrap gap-x-5 gap-y-3 border-t border-white/10 pt-6 text-sm font-semibold">
         <Link href="/deportes/futbol" className="text-[#FACC15] hover:underline">Fútbol</Link>
         <Link href="/deportes/futbol/tabla" className="text-[#FACC15] hover:underline">Tabla Liga BetPlay</Link>
