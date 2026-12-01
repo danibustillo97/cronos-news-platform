@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation';
 import ArticleClient from './ArticleClient';
 import { publicAuthorName } from '@/lib/byline';
 import { jsonLdScript } from '@/lib/jsonLd';
+import { safeEditorialImageUrl } from '@/lib/media';
 import { buildArticleSeoTitle } from '@/lib/seoTitle';
 
 interface PageProps {
@@ -28,6 +29,7 @@ export async function generateMetadata(
   }
 
   const url = `https://www.nexusnews.info/noticia/${data.slug}`;
+  const imageUrl = safeEditorialImageUrl(data.image_url);
   const description = String(data.summary || data.excerpt || data.title).replace(/\s+/g, ' ').trim().slice(0, 160);
 
   return {
@@ -48,13 +50,13 @@ export async function generateMetadata(
       authors: [publicAuthorName(data.author)],
       section: data.category || undefined,
       tags: data.tags || undefined,
-      images: data.image_url ? [{ url: data.image_url, width: 1200, height: 630, alt: data.title }] : undefined,
+      images: imageUrl ? [{ url: imageUrl, width: 1200, height: 630, alt: data.title }] : undefined,
     },
     twitter: {
       card: 'summary_large_image',
       title: data.title,
       description,
-      images: data.image_url ? [data.image_url] : undefined,
+      images: imageUrl ? [imageUrl] : undefined,
     },
   };
 }
@@ -74,6 +76,7 @@ export default async function Page({ params }: PageProps) {
   // de published_at -- nunca se "refresca" una fecha artificialmente
   // (sección 12 del pedido).
   const dateModified = news.updated_at && news.updated_at !== news.published_at ? news.updated_at : news.published_at;
+  const imageUrl = safeEditorialImageUrl(news.image_url);
   const authorName = publicAuthorName(news.author);
   const authorEntity = authorName === 'NEXUS News'
     ? { '@type': 'Organization', name: authorName, url: 'https://www.nexusnews.info/about' }
@@ -92,7 +95,7 @@ export default async function Page({ params }: PageProps) {
     isAccessibleForFree: true,
     headline: news.title,
     description: news.summary || news.excerpt || undefined,
-    image: news.image_url ? [{ '@type': 'ImageObject', url: news.image_url, caption: news.title }] : undefined,
+    image: imageUrl ? [{ '@type': 'ImageObject', url: imageUrl, caption: news.title }] : undefined,
     datePublished: news.published_at,
     dateModified,
     // The newsroom is an Organization, not a fictitious Person. Named authors remain Persons.
