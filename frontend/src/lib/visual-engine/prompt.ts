@@ -215,6 +215,7 @@ export function visualPromptSection(source = "la fuente del material", context?:
     "- El primer visual es el de la receta de arriba. Como máximo UNO de :::clave, :::cifras y :::destacado por noticia: son resúmenes, no la historia.",
     "- No repitas el tipo de visual en una noticia. Alterna uno grande (alineación, historial, evolución, estadio) con uno compacto (racha, porcentaje, cifras).",
     "- Jugadores: quién es → :::ficha (con su club, edad y números de la temporada). Dos jugadores → :::comparativa «Jugador A vs Jugador B» que EMPIEZA con las filas «Club | club de A | club de B» y «Posición | … | …», y después las métricas: NEXUS la dibuja como dos fichas enfrentadas, cada una con su foto, su escudo y los colores de su club.",
+    "- En :::comparativa A vs B, cada fila debe ser una métrica o un atributo real con sus dos valores correspondientes. PROHIBIDO usar filas como «Partido anterior | A | B» o repetir los nombres de los equipos en las columnas de valores. Para enfrentamientos previos usa :::historial con fecha, marcador y competición; para un resultado concreto usa :::marcador. No rellenes con los nombres de los equipos.",
     "- Solo datos reales y confirmados. Si faltan datos, MENOS visuales: nunca cifras inventadas, aproximadas o de relleno. Una celda sin dato se deja vacía.",
     ...(has("itinerario") ? ["- Fechas en :::itinerario: formato AAAA-MM-DD HH:MM en hora de Colombia."] : []),
     ...(has("campo") ? ["- :::campo SOLO con coordenadas reales de un proveedor de datos de eventos; si no las tienes, no lo uses."] : []),
