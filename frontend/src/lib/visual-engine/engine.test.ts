@@ -44,6 +44,31 @@ describe("provenance", () => {
   });
 });
 
+describe("team comparison quality", () => {
+  it("rejects team names repeated as values in a comparison instead of real metrics", () => {
+    const source = fence("comparativa", "Colombia vs Japón", [
+      "Partido anterior | Colombia | Japón",
+      "Fuente: datos oficiales",
+    ]);
+    const issues = validateVisuals([source]);
+    expect(issues).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        level: "error",
+        message: expect.stringContaining("repite los nombres de los equipos como valores"),
+      }),
+    ]));
+  });
+
+  it("keeps valid numeric team comparisons publishable", () => {
+    const source = fence("comparativa", "Colombia vs Japón", [
+      "Goles | 12 | 9",
+      "Victorias | 4 | 3",
+      "Fuente: datos oficiales",
+    ]);
+    expect(validateVisuals([source]).filter((issue) => issue.level === "error")).toHaveLength(0);
+  });
+});
+
 describe("new kinds", () => {
   it("evolución: header row names the series, gaps stay gaps, text alternative published", () => {
     const v = parseVisual("evolucion", "Goles por temporada", ["Temporada | Haaland | Kane", "2021-22 | 22 | 17", "2022-23 | 36 |", "2023-24 | 27 | 36"])!;
