@@ -38,7 +38,7 @@ export function validateVisual(v: Visual): string[] {
   return out;
 }
 
-function isBlocking(message: string): boolean {
+export function isBlockingVisualIssue(message: string): boolean {
   return /repite los nombres de los equipos como valores|gol(es)? con un equipo que no coincide|remate tiene un xg fuera|marcador asigna los dos goles al mismo equipo|marcador contiene un valor que no es un número entero|historial contiene un marcador con formato inválido|alineación repite al menos un jugador/i.test(message);
 }
 
@@ -57,7 +57,7 @@ export function validateVisuals(sources: string[]): VisualIssue[] {
     if (!v) { issues.push({ index, label: "Gráfico", level: "error", message: "No se puede leer: revisa el formato de las filas." }); return; }
     const label = `${getSpec(v.kind).label}${v.title ? ` · ${v.title}` : ""}`;
     for (const message of validateVisual(v)) {
-      issues.push({ index, label, level: isBlocking(message) || (v.kind === "campo" && !v.source) ? "error" : "aviso", message });
+      issues.push({ index, label, level: isBlockingVisualIssue(message) || (v.kind === "campo" && !v.source) ? "error" : "aviso", message });
     }
   });
   // A flow and a scoreboard of the same match must agree.
