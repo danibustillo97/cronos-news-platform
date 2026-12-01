@@ -7,7 +7,7 @@
 // Timing follows the narration: when a scene has an AI voice clip it lasts as
 // long as the voice needs (+ a breath); otherwise it lasts long enough to read.
 
-import { describeVisual, fold, insightOf, visualFromSource, getSpec, type Visual } from "@/lib/visual-engine";
+import { describeVisual, fold, insightOf, validateVisual, visualFromSource, getSpec, type Visual } from "@/lib/visual-engine";
 import type { ReelSlide } from "../blocks/markdown";
 import { insetsFor, type Insets, type Target } from "./platforms";
 
@@ -111,6 +111,8 @@ export function readSeconds(text: string): number {
  * Short on purpose — the picture carries the numbers; the voice says why they matter.
  */
 export function chartNarration(v: Visual): string {
+  const blockingIssue = validateVisual(v).find((issue) => /repite los nombres de los equipos como valores/i.test(issue));
+  if (blockingIssue) return "Comparación pendiente de corregir. Revisa los valores de cada equipo antes de exportar el reel.";
   const spec = getSpec(v.kind);
   const lead = (v.title && !spec.titleInBody ? v.title : spec.label).replace(/[.:;,\s]+$/, "");
   const reading = insightOf(v) ?? describeVisual(v).split(/(?<=[.!?])\s+/)[0] ?? "";
