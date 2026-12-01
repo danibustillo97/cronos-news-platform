@@ -27,7 +27,7 @@ import { buildPlan, planSrt, playersIn, BRAND, type ReelMode, type ReelStory, ty
 import { readStory, type StoryContext } from "@/lib/visual-engine/intel";
 import { plainText } from "../blocks/blockModel";
 import { findPlayer } from "@/lib/visual-engine/players";
-import { fichaParts, visualFromSource, validateVisual, isBlockingVisualIssue } from "@/lib/visual-engine";
+import { fichaParts, visualFromSource, validateVisual, isBlockingVisualIssue, validateTeamEntities, validateCompetitionEntities, playerNamesInVisual, exactEntityName, type CompetitionRef } from "@/lib/visual-engine";
 import { apiUrl } from "@/studio/lab/api-client";
 import { drawFrame, H, hasNativeChart, planImages, W } from "./draw";
 import { DEFAULT_VOICE, FALLBACK_VOICES, ImageAssets, listVoices, loadAssets, narrate, type MixOptions, type VoiceOption } from "./media";
@@ -78,6 +78,7 @@ export default function ReelStudio({ initial, fromAi, images, charts, story, art
   const autoType = useMemo(() => classifyStory(story), [story]);
   const [storyType, setStoryType] = useState<StoryType>(autoType);
   const [slides, setSlides] = useState<ReelSlide[]>(initial.slides);
+  const [entityDirectoryChecks, setEntityDirectoryChecks] = useState<Record<number, { level: "error" | "warn"; text: string }[]>>({});
   const [captions, setCaptions] = useState<PlatformCaptions>(() => ({ ...platformCaptions(story, autoType), ...(initial.caption ? { tiktok: initial.caption } : {}) }));
   const [platform, setPlatform] = useState<Platform>("tiktok");
   // Where it will be published: one app (more room) or all of them (common safe area).
@@ -209,6 +210,43 @@ export default function ReelStudio({ initial, fromAi, images, charts, story, art
   }, [narrationKey, voiceId, rate, voiceOn, JSON.stringify(lexicon)]);
 
   const plan = useMemo(() => buildPlan({ slides, photos, chip, teams: reelTeams, palette: reelPalette, sponsor: activeSponsor, voices: voiceOn ? voices : [], target, crestFor, faces, story: reelStory }), [slides, photos, chip, reelTeams, reelPalette, activeSponsor, voices, voiceOn, target, crestFor, faces, reelStory]);
+  const entitySourceKey = plan.scenes.map((scene) => scene.chartSource ?? "").join("|");
+  useEffect(() => {
+    let alive = true;
+    const scenes = plan.scenes.map((scene, index) => ({ scene, index })).filter(({ scene }) => !!scene.visual);
+    if (!scenes.length) { setEntityDirectoryChecks({}); return () => { alive = false; }; }
+    void (async () => {
+      const [competitionResponse, playerResults] = await Promise.all([
+        fetch(apiUrl("/api/sports/competitions")).then((r) => r.ok ? r.json() as Promise<CompetitionRef[]> : null).catch(() => null),
+        Promise.all([...new Set(scenes.flatMap(({ scene }) => playerNamesInVisual(scene.visual!)))].map(async (name) => {
+          try {
+            const response = await fetch(apiUrl("/api/players/search?q=" + encodeURIComponent(name) + "&limit=8"));
+            if (!response.ok) return [name, null] as const;
+            const payload = await response.json() as { players?: { name: string; team?: string | null }[] };
+            const exact = (payload.players ?? []).find((player) => exactEntityName(player.name, name));
+            return [name, exact ?? null] as const;
+          } catch { return [name, null] as const; }
+        })),
+      ]);
+      if (!alive) return;
+      const playerMap = new Map(playerResults);
+      const next: Record<number, { level: "error" | "warn"; text: string }[]> = {};
+      for (const { scene, index } of scenes) {
+        const visual = scene.visual!;
+        const issues = [
+          ...(directory ? validateTeamEntities(visual, directory) : []),
+          ...(competitionResponse ? validateCompetitionEntities(visual, competitionResponse) : []),
+        ].map((issue) => ({ level: issue.level, text: "Escena " + (index + 1) + ": " + issue.message }));
+        for (const name of playerNamesInVisual(visual)) {
+          const player = playerMap.get(name);
+          if (!player) issues.push({ level: "warn", text: "Escena " + (index + 1) + ": «" + name + "» no tuvo una coincidencia exacta en el directorio de jugadores. Verifica identidad y escritura; no se sustituirá por un homónimo." });
+        }
+        if (issues.length) next[index] = issues;
+      }
+      setEntityDirectoryChecks(next);
+    })();
+    return () => { alive = false; };
+  }, [entitySourceKey, directory]);
   const imageKey = planImages(plan).join("|");
   useEffect(() => {
     let alive = true;
@@ -279,9 +317,10 @@ export default function ReelStudio({ initial, fromAi, images, charts, story, art
   const foreignPhotos = plan.scenes.filter((sc) => sc.photo && !extraImages.includes(sc.photo) && !/\/storage\/v1\/object\/|^\/(?!\/)|^blob:|^data:/.test(sc.photo)).length;
   const semanticChecks = plan.scenes.flatMap((scene, index) => {
     if (scene.chartSource && !scene.visual) return [{ level: "error" as const, text: `Escena ${index + 1}: el gráfico no se puede interpretar; revisa su estructura.` }];
-    return scene.visual
+    const structural = scene.visual
       ? validateVisual(scene.visual).map((text) => ({ level: isBlockingVisualIssue(text) ? "error" as const : "warn" as const, text: `Escena ${index + 1}: ${text}` }))
       : [];
+    return [...structural, ...(entityDirectoryChecks[index] ?? [])];
   });
   const checks = [...publishChecks(target, plan.total, format, { foreignPhotos, uploadedMusic: music === "file", aiVoice: voiceOn && voices.some((v) => v?.words.length) }), ...semanticChecks];
   const copyBackgroundPrompts = async (model: ImageModel) => {
