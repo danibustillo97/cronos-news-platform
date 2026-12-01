@@ -33,7 +33,7 @@ describe("reel plan", () => {
 
   it("replaces duplicated team-name narration with an editorial correction warning", () => {
     const malformed = visualFromSource(
-      ":::comparativa Colombia vs Japón\\nPartido anterior | Colombia | Japón\\nFuente: datos oficiales\\n:::"
+      ":::comparativa Colombia vs Japón\nPartido anterior | Colombia | Japón\nFuente: datos oficiales\n:::"
     )!;
     expect(chartNarration(malformed)).toBe(
       "Comparación pendiente de corregir. Revisa los valores de cada equipo antes de exportar el reel."
@@ -41,7 +41,7 @@ describe("reel plan", () => {
   });
 
   it("does not let custom slide copy bypass a blocking chart validation", () => {
-    const malformed = ":::comparativa Colombia vs Japón\\nPartido anterior | Colombia | Japón\\nFuente: datos oficiales\\n:::";
+    const malformed = ":::comparativa Colombia vs Japón\nPartido anterior | Colombia | Japón\nFuente: datos oficiales\n:::";
     const plan = buildPlan({
       slides: [{ text: "Partido anterior: Colombia Colombia, Japón Japón.", chart: malformed }],
       photos: [],
