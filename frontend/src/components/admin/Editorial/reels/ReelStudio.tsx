@@ -278,7 +278,7 @@ export default function ReelStudio({ initial, fromAi, images, charts, story, art
   // Own backgrounds: uploaded to NEXUS storage (AI series, own photos) or local files. Anything else is a third-party photo.
   const foreignPhotos = plan.scenes.filter((sc) => sc.photo && !extraImages.includes(sc.photo) && !/\/storage\/v1\/object\/|^\/(?!\/)|^blob:|^data:/.test(sc.photo)).length;
   const semanticChecks = plan.scenes.flatMap((scene, index) => scene.visual
-    ? validateVisual(scene.visual).filter(isBlockingVisualIssue).map((text) => ({ level: "error" as const, text: `Escena ${index + 1}: ${text}` }))
+    ? validateVisual(scene.visual).map((text) => ({ level: isBlockingVisualIssue(text) ? "error" as const : "warn" as const, text: `Escena ${index + 1}: ${text}` }))
     : []);
   const checks = [...publishChecks(target, plan.total, format, { foreignPhotos, uploadedMusic: music === "file", aiVoice: voiceOn && voices.some((v) => v?.words.length) }), ...semanticChecks];
   const copyBackgroundPrompts = async (model: ImageModel) => {
