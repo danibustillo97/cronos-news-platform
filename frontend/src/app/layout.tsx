@@ -2,6 +2,7 @@ import './globals.css'
 import type { Metadata, Viewport } from 'next'
 import AppLayoutClient from './AppLayoutClient'
 import { apiUrl } from '@/studio/lab/api-client'
+import { jsonLdScript } from '@/lib/jsonLd'
 
 // Site title/description/keywords are editable from /admin (AdminSeoTags,
 // backed by GET/PUT /api/settings/seo) -- these constants are ONLY the
@@ -12,6 +13,22 @@ const FALLBACK_SEO = {
   title: 'NEXUS News | Fútbol colombiano, Liga BetPlay y actualidad',
   description: 'Noticias de fútbol colombiano e internacional, Liga BetPlay, partidos y resultados. Actualidad con datos, contexto y debate para el hincha.',
   keywords: ['fútbol colombiano', 'Liga BetPlay', 'noticias de fútbol', 'partidos', 'resultados', 'tabla de posiciones'],
+}
+
+const NEWS_ORGANIZATION = {
+  '@context': 'https://schema.org',
+  '@type': 'NewsMediaOrganization',
+  '@id': 'https://www.nexusnews.info/#organization',
+  name: 'NEXUS News',
+  url: 'https://www.nexusnews.info',
+  logo: 'https://www.nexusnews.info/brand/nexus-symbol.svg',
+  founder: {
+    '@type': 'Person',
+    name: 'Danilo Bustillo',
+    url: 'https://www.nexusnews.info/equipo/danilo-bustillo',
+  },
+  publishingPrinciples: 'https://www.nexusnews.info/about#principios-editoriales',
+  correctionsPolicy: 'https://www.nexusnews.info/corrections',
 }
 
 async function getSeoSettings(): Promise<{ title: string; description: string; keywords: string[] }> {
@@ -44,7 +61,7 @@ export async function generateMetadata(): Promise<Metadata> {
   return {
     metadataBase: new URL('https://www.nexusnews.info'),
     // Canonical URLs belong to their route. A root-level '/' canonical is inherited
-    // by child routes in Next.js and incorrectly tells Google every route is the homepage.
+    // by child routes in Next.js and incorrectly tells Google every route as the homepage.
     title: {
       default: seo.title,
       template: '%s | Nexus News'
@@ -104,6 +121,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="es" data-scroll-behavior="smooth">
       {/* Browser extensions (e.g. ColorZilla's cz-shortcut-listen) inject attributes on <body> before hydration. */}
       <body suppressHydrationWarning className="bg-neutral-950 text-white selection:bg-yellow-400 selection:text-black overflow-x-hidden max-w-full">
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: jsonLdScript(NEWS_ORGANIZATION) }}
+        />
         <AppLayoutClient>{children}</AppLayoutClient>
       </body>
     </html>
