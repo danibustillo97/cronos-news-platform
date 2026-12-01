@@ -109,6 +109,20 @@ describe("semantic quality gate", () => {
     expect(issues.some((issue) => /Los goles listados dan/.test(issue.message))).toBe(false);
   });
 
+  it("retains and blocks malformed head-to-head scores instead of silently dropping them", () => {
+    const source = fence("historial", "Colombia vs Japón", [
+      "01/12/2026 | Colombia | Amistoso",
+      "Fuente: archivo de resultados",
+    ]);
+    const issues = validateVisuals([source]);
+    expect(issues).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        level: "error",
+        message: expect.stringContaining("marcador con formato inválido"),
+      }),
+    ]));
+  });
+
   it("accepts valid xG boundary values of 0 and 1", () => {
     const source = fence("xg", "Colombia vs Japón", [
       "12' | Colombia | 0",
