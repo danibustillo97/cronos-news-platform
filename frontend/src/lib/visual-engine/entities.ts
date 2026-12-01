@@ -90,3 +90,22 @@ export function playerNamesInVisual(v: Visual): string[] {
 export function exactEntityName(a: string, b: string): boolean {
   return norm(a) === norm(b);
 }
+
+export interface CompetitionRef { id: string; name: string; aliases?: string[] }
+
+/** Resolves explicit competition cells against the backend's curated directory. */
+export function validateCompetitionEntities(v: Visual, competitions: CompetitionRef[]): EntityIssue[] {
+  if (v.kind !== "historial") return [];
+  const known = competitions.flatMap((competition) => [competition.name, ...(competition.aliases ?? [])]
+    .map((name) => ({ id: competition.id, name })));
+  const issues: EntityIssue[] = [];
+  for (const row of v.rows) {
+    const raw = (row[2] ?? "").trim();
+    if (!raw) continue;
+    const match = known.find((item) => exactEntityName(item.name, raw));
+    if (!match) {
+      issues.push({ level: "warn", message: `La competición «${raw}» no coincide exactamente con el directorio de referencia. Comprueba su nombre oficial; puede tratarse de un torneo aún no catalogado.` });
+    }
+  }
+  return issues;
+}
