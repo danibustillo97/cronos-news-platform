@@ -145,7 +145,7 @@ registerVisual({
   checks: (v) => {
     const out: string[] = [];
     const r = xgRace(v);
-    if (v.rows.some((row) => { const n = numberOf(row[2]); return n !== null && (n <= 0 || n >= 1); })) out.push("Un remate tiene un xG fuera de 0–1: revisa la columna.");
+    if (v.rows.some((row) => { const n = numberOf(row[2]); return n !== null && (n < 0 || n > 1); })) out.push("Un remate tiene un xG fuera de 0–1: revisa la columna.");
     if (r.shots.length < v.rows.length) out.push(`${v.rows.length - r.shots.length} remate(s) con un equipo que no coincide con el título: no suman.`);
     if (!/\s(vs\.?|versus|contra|frente a|-)\s/i.test(v.title)) out.push("El título debe ser «Local vs Visitante».");
     return out;
