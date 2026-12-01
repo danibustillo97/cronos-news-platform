@@ -15,7 +15,7 @@ import {
   Calendar, Facebook, Twitter, MessageCircle, Bookmark, BookmarkCheck,
   Link2, Maximize2, X,
 } from 'lucide-react'
-import { proxiedImage } from '@/lib/media'
+import { proxiedImage, safeEditorialImageUrl } from '@/lib/media'
 import RelatedNews from './RelatedNews'
 import ArticlePolls from '@/components/portal/ArticlePolls'
 import SocialActions from '@/components/portal/SocialActions'
@@ -144,7 +144,7 @@ export default function ArticleContent({
   onRelatedClick: (news: NewsView) => void
 }) {
   const canonicalUrl = `${SITE_URL}/noticia/${news.slug}`
-  const heroImage = proxiedImage(news.image_url)
+  const heroImage = proxiedImage(safeEditorialImageUrl(news.image_url))
   const sourceUrl = safeSourceUrl(news.source_url)
   const safeArticleContent = news.content
     ? sanitizeArticleHtml(news.content)
