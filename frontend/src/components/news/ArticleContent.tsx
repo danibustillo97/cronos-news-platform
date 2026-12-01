@@ -41,8 +41,6 @@ import parse from 'html-react-parser'
 import type { NewsView } from '@/types/news'
 import { publicAuthorName } from '@/lib/byline'
 import { articleStyle, paragraphsOfHtml } from '@/lib/visual-engine/style'
-import { useDressVisuals, useStoryTeams, useTeamDirectory } from '@/lib/visual-engine/useTeams'
-import { TeamCrest } from '@/components/portal/Crest'
 import { refreshVisuals } from '@/lib/visual-engine/refresh'
 
 const SITE_URL = 'https://www.nexusnews.info'
@@ -174,11 +172,6 @@ export default function ArticleContent({
   const visualStyle = useMemo(() => articleStyle({
     title: news.title, excerpt: news.excerpt, tags: news.tags, paragraphs: paragraphsOfHtml(safeArticleContent),
   }), [news.title, news.excerpt, news.tags, safeArticleContent])
-  // Real crests + official colours of the teams in the story (ESPN directory,
-  // cached 12 h). Until it loads, the computed palette above holds.
-  const teamDir = useTeamDirectory()
-  const story = useStoryTeams(teamDir, news.title, news.tags)
-  const bodyVars = useMemo(() => ({ ...visualStyle.vars, ...story.vars }), [visualStyle.vars, story.vars])
 
   // NEXUS reader layer: makes the native visuals explorable. Loaded only
   // when the article has visuals, after paint — the article reads fully
@@ -194,7 +187,6 @@ export default function ArticleContent({
     }).catch(() => { /* static visuals stay readable */ })
     return () => { cancelled = true; stop?.() }
   }, [body])
-  useDressVisuals(bodyRef, teamDir, body)
 
   const copyLink = () => {
     navigator.clipboard?.writeText(canonicalUrl)
@@ -260,16 +252,6 @@ export default function ArticleContent({
             <span className="h-px w-8 bg-yellow-400" />
           </div>
 
-          {story.teams.length > 0 && (
-            <div className="nx-matchup" aria-label={story.teams.map((t) => t.name).join(' contra ')}>
-              {story.teams.map((t, i) => (
-                <span key={t.id} className="contents">
-                  {i > 0 && <span className="nx-matchup-vs">VS</span>}
-                  <span className="nx-matchup-team"><TeamCrest src={t.logo} name={t.name} size={36} /><span>{t.short || t.name}</span></span>
-                </span>
-              ))}
-            </div>
-          )}
 
           <h1 className="text-3xl md:text-4xl lg:text-[2.75rem] font-black text-neutral-900 leading-[1.08] mb-4">
             {news.title}
@@ -349,7 +331,7 @@ export default function ArticleContent({
         </aside>
 
         <div className="min-w-0">
-          <div ref={bodyRef} data-nx-skin={visualStyle.skin} style={bodyVars as CSSProperties} className="article-content max-w-none
+          <div ref={bodyRef} data-nx-skin={visualStyle.skin} style={visualStyle.vars as CSSProperties} className="article-content max-w-none
             [&>p:first-of-type]:first-letter:text-7xl [&>p:first-of-type]:first-letter:font-black [&>p:first-of-type]:first-letter:text-yellow-400 [&>p:first-of-type]:first-letter:mr-4 [&>p:first-of-type]:first-letter:float-left [&>p:first-of-type]:first-letter:leading-[0.8]
           ">
             {body}
