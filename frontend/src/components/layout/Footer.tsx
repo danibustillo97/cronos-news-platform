@@ -29,11 +29,12 @@ export default function Footer() {
           <Link href="/encuestas" className="hover:text-[#FACC15] transition-colors">Encuestas</Link>
           <Link href="/archivo" className="hover:text-[#FACC15] transition-colors">Archivo</Link>
           <Link href="/about" className="hover:text-[#FACC15] transition-colors">Sobre NEXUS</Link>
+          <Link href="/equipo/danilo-bustillo" className="hover:text-[#FACC15] transition-colors">Dirección editorial</Link>
           <Link href="/corrections" className="hover:text-[#FACC15] transition-colors">Correcciones</Link>
           <Link href="/cookies" className="hover:text-[#FACC15] transition-colors">Cookies</Link>
           <Link href="/terms" className="hover:text-[#FACC15] transition-colors">Términos</Link>
           <Link href="/privacy" className="hover:text-[#FACC15] transition-colors">Privacidad</Link>
-          <span>© {new Date().getFullYear()} Nexus News</span>
+          <span>© {new Date().getFullYear()} NEXUS News</span>
         </nav>
       </div>
     </footer>

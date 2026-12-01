@@ -182,19 +182,18 @@ def test_seo_description_out_of_range_is_a_warning():
     assert result.ok
 
 
-def test_unverified_claim_is_a_warning_and_does_not_block_ok():
+def test_unverified_claim_is_blocking_until_a_human_reviews_it():
     a = _valid_artifact()
     a.claims = [Claim(id="claim-1", text="algo no confirmado", label=EvidenceLabel.UNVERIFIED)]
     result = validate_artifact(a, valid_category_names={"cat-futbol"})
     issue = next(i for i in result.issues if i.check == "evidence")
-    assert issue.severity == ValidationSeverity.WARNING
-    assert result.ok  # an unverified claim is a real, shown signal -- never a hard stop by itself
+    assert issue.severity == ValidationSeverity.BLOCKING
+    assert not result.ok  # the editorial review flag must be set before publication
 
 
-def test_reviewed_unverified_claim_clears_the_evidence_warning_entirely():
-    """A human editor explicitly reviewing the one flagged claim (section
-    4/11) is the real editorial action this warning asks for -- it must
-    actually make the warning go away on revalidation, not linger."""
+def test_reviewed_unverified_claim_clears_the_evidence_blocker_entirely():
+    """A human editor explicitly reviewing the one flagged claim is the
+    required editorial action; the block clears on revalidation."""
     a = _valid_artifact()
     a.claims = [Claim(id="claim-1", text="algo no confirmado", label=EvidenceLabel.UNVERIFIED, reviewed=True)]
     result = validate_artifact(a, valid_category_names={"cat-futbol"})

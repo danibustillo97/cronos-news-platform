@@ -15,7 +15,7 @@ import {
   Calendar, Facebook, Twitter, MessageCircle, Bookmark, BookmarkCheck,
   Link2, Maximize2, X,
 } from 'lucide-react'
-import { proxiedImage } from '@/lib/media'
+import { proxiedImage, safeEditorialImageUrl } from '@/lib/media'
 import RelatedNews from './RelatedNews'
 import ArticlePolls from '@/components/portal/ArticlePolls'
 import SocialActions from '@/components/portal/SocialActions'
@@ -41,8 +41,6 @@ import parse from 'html-react-parser'
 import type { NewsView } from '@/types/news'
 import { publicAuthorName } from '@/lib/byline'
 import { articleStyle, paragraphsOfHtml } from '@/lib/visual-engine/style'
-import { useDressVisuals, useStoryTeams, useTeamDirectory } from '@/lib/visual-engine/useTeams'
-import { TeamCrest } from '@/components/portal/Crest'
 import { refreshVisuals } from '@/lib/visual-engine/refresh'
 
 const SITE_URL = 'https://www.nexusnews.info'
@@ -69,6 +67,16 @@ function sanitizeArticleHtml(html: string): string {
       return ''
     }
   })
+}
+
+function safeSourceUrl(value?: string | null): string | null {
+  if (!value) return null
+  try {
+    const url = new URL(value)
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.toString() : null
+  } catch {
+    return null
+  }
 }
 
 function shareUrl(platform: 'facebook' | 'twitter' | 'whatsapp', url: string, title: string): string {
@@ -134,7 +142,8 @@ export default function ArticleContent({
   onRelatedClick: (news: NewsView) => void
 }) {
   const canonicalUrl = `${SITE_URL}/noticia/${news.slug}`
-  const heroImage = proxiedImage(news.image_url)
+  const heroImage = proxiedImage(safeEditorialImageUrl(news.image_url))
+  const sourceUrl = safeSourceUrl(news.source_url)
   const safeArticleContent = news.content
     ? sanitizeArticleHtml(news.content)
     : ''
@@ -163,11 +172,6 @@ export default function ArticleContent({
   const visualStyle = useMemo(() => articleStyle({
     title: news.title, excerpt: news.excerpt, tags: news.tags, paragraphs: paragraphsOfHtml(safeArticleContent),
   }), [news.title, news.excerpt, news.tags, safeArticleContent])
-  // Real crests + official colours of the teams in the story (ESPN directory,
-  // cached 12 h). Until it loads, the computed palette above holds.
-  const teamDir = useTeamDirectory()
-  const story = useStoryTeams(teamDir, news.title, news.tags)
-  const bodyVars = useMemo(() => ({ ...visualStyle.vars, ...story.vars }), [visualStyle.vars, story.vars])
 
   // NEXUS reader layer: makes the native visuals explorable. Loaded only
   // when the article has visuals, after paint — the article reads fully
@@ -183,7 +187,6 @@ export default function ArticleContent({
     }).catch(() => { /* static visuals stay readable */ })
     return () => { cancelled = true; stop?.() }
   }, [body])
-  useDressVisuals(bodyRef, teamDir, body)
 
   const copyLink = () => {
     navigator.clipboard?.writeText(canonicalUrl)
@@ -249,16 +252,6 @@ export default function ArticleContent({
             <span className="h-px w-8 bg-yellow-400" />
           </div>
 
-          {story.teams.length > 0 && (
-            <div className="nx-matchup" aria-label={story.teams.map((t) => t.name).join(' contra ')}>
-              {story.teams.map((t, i) => (
-                <span key={t.id} className="contents">
-                  {i > 0 && <span className="nx-matchup-vs">VS</span>}
-                  <span className="nx-matchup-team"><TeamCrest src={t.logo} name={t.name} size={36} /><span>{t.short || t.name}</span></span>
-                </span>
-              ))}
-            </div>
-          )}
 
           <h1 className="text-3xl md:text-4xl lg:text-[2.75rem] font-black text-neutral-900 leading-[1.08] mb-4">
             {news.title}
@@ -338,11 +331,25 @@ export default function ArticleContent({
         </aside>
 
         <div className="min-w-0">
-          <div ref={bodyRef} data-nx-skin={visualStyle.skin} style={bodyVars as CSSProperties} className="article-content max-w-none
+          <div ref={bodyRef} data-nx-skin={visualStyle.skin} style={visualStyle.vars as CSSProperties} className="article-content max-w-none
             [&>p:first-of-type]:first-letter:text-7xl [&>p:first-of-type]:first-letter:font-black [&>p:first-of-type]:first-letter:text-yellow-400 [&>p:first-of-type]:first-letter:mr-4 [&>p:first-of-type]:first-letter:float-left [&>p:first-of-type]:first-letter:leading-[0.8]
           ">
             {body}
           </div>
+
+          {sourceUrl && (
+            <p className="mt-6 border-t border-neutral-200 pt-4 text-sm text-neutral-500">
+              Fuente principal:{' '}
+              <a
+                href={sourceUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-semibold text-neutral-700 underline underline-offset-4 hover:text-neutral-950"
+              >
+                {news.source || new URL(sourceUrl).hostname}
+              </a>
+            </p>
+          )}
 
           <section id="comentarios" aria-label="Reacciones y comentarios" className="nx-portal my-8 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-neutral-200 px-4 py-3" data-theme="light" style={{ background: 'transparent' }}>
             <p className="text-sm font-bold text-neutral-900">¿Qué opinas de esta noticia?</p>

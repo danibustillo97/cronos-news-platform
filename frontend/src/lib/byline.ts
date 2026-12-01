@@ -2,7 +2,7 @@
 // published on the article, in OpenGraph/JSON-LD metadata and in /creador/<email> pages.
 
 /** Same fallback the backend publisher and the public site already use. */
-export const DEFAULT_BYLINE = "Nexus News";
+export const DEFAULT_BYLINE = "NEXUS News";
 
 const EMAIL = /[^\s@]+@[^\s@]+\.[^\s@]+/;
 
@@ -11,7 +11,8 @@ export const looksLikeEmail = (value: string) => EMAIL.test(value);
 /** Name safe to show publicly: never an email address. */
 export function publicAuthorName(author: string | null | undefined): string {
   const value = (author ?? "").trim();
-  return value && !looksLikeEmail(value) ? value : DEFAULT_BYLINE;
+  if (!value || looksLikeEmail(value)) return DEFAULT_BYLINE;
+  return /^nexus news$/i.test(value) ? DEFAULT_BYLINE : value;
 }
 
 interface EditorLike {

@@ -58,7 +58,7 @@ def test_parse_rss_reads_media_image_author_and_content_encoded():
     assert first.image_url == "https://img.test/a.jpg"
     assert first.author == "Ana"
     assert first.published == datetime(2026, 11, 23, 10, 0, tzinfo=timezone.utc)
-    assert records[2].description.startswith("Texto completo")  # content:encoded beats short description
+    assert records[2].description == "corto"  # never ingest full content:encoded article bodies
 
 
 def test_parse_atom():
@@ -121,7 +121,7 @@ def test_ingest_full_pipeline(monkeypatch):
     container = FakeContainer()
     report = ingest(
         container, [Source("https://feed.test/rss", "Fútbol"), Source("https://broken.test/rss")],
-        ScraperSettings(max_age_hours=48), http=_client(_routes()), now=NOW,
+        ScraperSettings(max_age_hours=48, fetch_full_text=True, allow_source_images=True), http=_client(_routes()), now=NOW,
     )
     feed, broken = report.sources
     assert (feed.found, feed.saved, feed.too_old, feed.full_text) == (3, 2, 1, 1)
@@ -134,7 +134,7 @@ def test_ingest_full_pipeline(monkeypatch):
     assert madrid.category_id == "cat-futbol"                         # source hint
     assert madrid.materials[0].url == "https://img.test/a.jpg"        # feed image wins over og:image
     assert madrid.scores.freshness_score is not None
-    assert items["Con content encoded"].raw_text.startswith("Texto completo")  # page 404 -> feed content
+    assert items["Con content encoded"].raw_text == "corto"  # page 404 -> short feed description
 
 
 def test_ingest_skips_duplicates_and_respects_budget(monkeypatch):
@@ -163,9 +163,34 @@ def test_ingest_stops_cooperatively():
     assert report.stopped and report.sources == []
 
 
+def test_settings_default_to_link_only_safe_mode():
+    settings = ScraperSettings.from_env({})
+    assert settings.fetch_full_text is False
+    assert settings.allow_source_images is False
+
+
+def test_ingest_does_not_reuse_source_images_or_scrape_full_text_by_default(monkeypatch):
+    monkeypatch.setattr(scraper, "_is_public_http_url", lambda url: True)
+    container = FakeContainer()
+    report = ingest(
+        container, [Source("https://feed.test/rss")],
+        ScraperSettings(max_age_hours=48), http=_client(_routes()), now=NOW,
+    )
+    items = {i.original_title: i for i in container.discovery_repo.saved.values()}
+    madrid = items["Real Madrid gana la final"]
+    assert madrid.raw_text == "Resumen corto"
+    assert madrid.materials == []
+    assert report.sources[0].full_text == 0
+
+
 def test_settings_from_env():
-    s = ScraperSettings.from_env({"SCRAPER_MAX_AGE_HOURS": "12", "SCRAPER_FETCH_FULL_TEXT": "0", "SCRAPER_TIMEOUT": "x"})
-    assert (s.max_age_hours, s.fetch_full_text, s.timeout) == (12.0, False, 15.0)
+    s = ScraperSettings.from_env({
+        "SCRAPER_MAX_AGE_HOURS": "12",
+        "SCRAPER_FETCH_FULL_TEXT": "0",
+        "SCRAPER_ALLOW_SOURCE_IMAGES": "1",
+        "SCRAPER_TIMEOUT": "x",
+    })
+    assert (s.max_age_hours, s.fetch_full_text, s.allow_source_images, s.timeout) == (12.0, False, True, 15.0)
 
 
 def test_old_items_cutoff_uses_now():

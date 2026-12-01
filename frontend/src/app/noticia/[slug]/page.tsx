@@ -4,7 +4,7 @@ import { notFound } from 'next/navigation';
 import ArticleClient from './ArticleClient';
 import { publicAuthorName } from '@/lib/byline';
 import { jsonLdScript } from '@/lib/jsonLd';
-import { buildArticleSeoTitle } from '@/lib/seoTitle';
+import { safeEditorialImageUrl } from '@/lib/media';
 
 interface PageProps {
   params: Promise<{ slug: string }>;
@@ -24,15 +24,16 @@ export async function generateMetadata(
     .single();
 
   if (!data) {
-    return { title: 'Noticia no encontrada | Nexus News', robots: { index: false, follow: false } };
+    return { title: 'Noticia no encontrada | NEXUS News', robots: { index: false, follow: false } };
   }
 
   const url = `https://www.nexusnews.info/noticia/${data.slug}`;
+  const imageUrl = safeEditorialImageUrl(data.image_url);
   const description = String(data.summary || data.excerpt || data.title).replace(/\s+/g, ' ').trim().slice(0, 160);
 
   return {
-    // Short display title for search snippets; the article H1, Open Graph and NewsArticle headline stay unchanged.
-    title: { absolute: buildArticleSeoTitle(data.title) },
+    // Keep the HTML title identical to the visible H1 and NewsArticle headline.
+    title: { absolute: data.title },
     description,
     alternates: { canonical: url },
     keywords: data.tags && data.tags.length > 0 ? data.tags : undefined,
@@ -43,18 +44,18 @@ export async function generateMetadata(
       title: data.title,
       description,
       url,
-      siteName: 'Nexus News',
+      siteName: 'NEXUS News',
       publishedTime: data.published_at,
       authors: [publicAuthorName(data.author)],
       section: data.category || undefined,
       tags: data.tags || undefined,
-      images: data.image_url ? [{ url: data.image_url, width: 1200, height: 630, alt: data.title }] : undefined,
+      images: imageUrl ? [{ url: imageUrl, width: 1200, height: 630, alt: data.title }] : undefined,
     },
     twitter: {
       card: 'summary_large_image',
       title: data.title,
       description,
-      images: data.image_url ? [data.image_url] : undefined,
+      images: imageUrl ? [imageUrl] : undefined,
     },
   };
 }
@@ -74,6 +75,19 @@ export default async function Page({ params }: PageProps) {
   // de published_at -- nunca se "refresca" una fecha artificialmente
   // (sección 12 del pedido).
   const dateModified = news.updated_at && news.updated_at !== news.published_at ? news.updated_at : news.published_at;
+  const imageUrl = safeEditorialImageUrl(news.image_url);
+  // Do not serialize a third-party image URL into the client payload either.
+  const safeNews = { ...news, image_url: imageUrl };
+  const authorName = publicAuthorName(news.author);
+  const authorEntity = authorName === 'NEXUS News'
+    ? { '@type': 'Organization', name: authorName, url: 'https://www.nexusnews.info/about' }
+    : {
+        '@type': 'Person',
+        name: authorName,
+        ...(authorName === 'Danilo Bustillo'
+          ? { url: 'https://www.nexusnews.info/equipo/danilo-bustillo' }
+          : {}),
+      };
 
   const jsonLd: Record<string, unknown> = {
     '@context': 'https://schema.org',
@@ -82,10 +96,12 @@ export default async function Page({ params }: PageProps) {
     isAccessibleForFree: true,
     headline: news.title,
     description: news.summary || news.excerpt || undefined,
-    image: news.image_url ? [{ '@type': 'ImageObject', url: news.image_url, caption: news.title }] : undefined,
+    image: imageUrl ? [{ '@type': 'ImageObject', url: imageUrl, caption: news.title }] : undefined,
     datePublished: news.published_at,
     dateModified,
-    author: { '@type': 'Person', name: publicAuthorName(news.author) },
+    // The newsroom is an Organization, not a fictitious Person. Named authors remain Persons.
+    author: authorEntity,
+    citation: news.source_url ? [news.source_url] : undefined,
     publisher: {
       '@type': 'NewsMediaOrganization',
       '@id': 'https://www.nexusnews.info/#organization',
@@ -110,7 +126,7 @@ export default async function Page({ params }: PageProps) {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: jsonLdScript(jsonLd) }}
       />
-      <ArticleClient news={news} />
+      <ArticleClient news={safeNews} />
     </>
   );
 }

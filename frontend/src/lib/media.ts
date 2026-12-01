@@ -31,3 +31,35 @@ export function imageSource(url: string | null | undefined): { src: string; dire
   const proxied = proxiedImage(url)
   return proxied ? { src: proxied, direct: false } : null
 }
+
+
+/**
+ * Public article imagery must be a NEXUS-owned/local asset. A third-party
+ * image URL is not a reuse licence; do not proxy or expose it in article
+ * HTML, Open Graph, or NewsArticle structured data until its rights are
+ * explicitly cleared and the asset is stored with provenance.
+ */
+export function safeEditorialImageUrl(url: string | null | undefined): string | null {
+  if (!url) return null
+  if (url.startsWith('/') && !url.startsWith('//') && !url.startsWith('/api/')) return url
+  try {
+    const parsed = new URL(url)
+    const configuredHost = process.env.NEXT_PUBLIC_SUPABASE_URL
+      ? new URL(process.env.NEXT_PUBLIC_SUPABASE_URL).host
+      : null
+    const allowedHosts = new Set([
+      'mxvdnfaeqjifnxqmxbri.supabase.co',
+      ...(configuredHost ? [configuredHost] : []),
+    ])
+    if (
+      parsed.protocol === 'https:' &&
+      allowedHosts.has(parsed.host) &&
+      parsed.pathname.startsWith('/storage/v1/object/public/media/articles/')
+    ) {
+      return parsed.toString()
+    }
+  } catch {
+    return null
+  }
+  return null
+}

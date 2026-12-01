@@ -1,6 +1,8 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import FutbolClient from './FutbolClient'
+import { getHomeNews } from '@/lib/homeData'
+import { isSportsCategory } from '@/lib/newsCategory'
 
 export const metadata: Metadata = {
   title: 'Fútbol colombiano e internacional: noticias y resultados',
@@ -8,7 +10,9 @@ export const metadata: Metadata = {
   alternates: { canonical: '/deportes/futbol' },
 }
 
-export default function FutbolPage() {
+export default async function FutbolPage() {
+  const allNews = await getHomeNews()
+  const latestNews = (allNews ?? []).filter((item) => isSportsCategory(item.category)).slice(0, 8)
   const seoIntro = (
     <header className="mt-2 mb-6 max-w-4xl">
       <p className="mb-2 text-[11px] font-black uppercase tracking-[0.18em] text-[var(--nx-accent-text)]">NEXUS / Fútbol</p>
@@ -28,6 +32,20 @@ export default function FutbolPage() {
         <Link href="/jugadores" className="text-[var(--nx-accent-text)] hover:underline">Estadísticas de jugadores</Link>
         <Link href="/encuestas" className="text-[var(--nx-accent-text)] hover:underline">Debates de fútbol</Link>
       </nav>
+      {latestNews.length > 0 && (
+        <section className="mt-8 border-t border-white/10 pt-6" aria-labelledby="futbol-ultimas-noticias">
+          <h2 id="futbol-ultimas-noticias" className="text-lg font-bold">Últimas noticias de fútbol</h2>
+          <ul className="mt-3 grid gap-3 sm:grid-cols-2">
+            {latestNews.map((item) => (
+              <li key={item.id}>
+                <Link href={`/noticia/${item.slug}`} className="text-sm font-semibold hover:text-[var(--nx-accent-text)] hover:underline">
+                  {item.title}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </header>
   )
   return <FutbolClient seoIntro={seoIntro} />

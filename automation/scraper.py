@@ -9,9 +9,9 @@ Per run, for every configured source:
   2. Normalize each link (drop utm_*/fbclid/... and #fragments) and skip it
      if it is already in discovery_items.
   3. Skip items older than SCRAPER_MAX_AGE_HOURS.
-  4. Fetch the article page and extract the readable text + og:image, so
-     editors (and the AI, in automatic mode) work from the full story, not
-     the 1-3 line feed summary. Falls back to the feed text on failure.
+  4. Keep the feed's short description as an editorial lead by default.
+     Full-page extraction and source-image reuse are opt-in and must only be
+     enabled for sources whose terms or written licence allow those uses.
   5. Classify against the real category taxonomy (or the source's category
      hint) and compute the domain's freshness/completeness/material scores.
   6. Save as DISCOVERED.
@@ -23,7 +23,8 @@ Configuration (environment variables; GitHub secret/variables):
   SCRAPER_MAX_AGE_HOURS         default 48   (0 = no age limit)
   SCRAPER_MAX_ITEMS_PER_SOURCE  default 15
   SCRAPER_MAX_NEW_ITEMS         default 150  (total new items per run)
-  SCRAPER_FETCH_FULL_TEXT       default 1    (0 = feed text only)
+  SCRAPER_FETCH_FULL_TEXT       default 0    (1 only where page extraction is permitted)
+  SCRAPER_ALLOW_SOURCE_IMAGES   default 0    (1 only where image reuse is licensed)
   SCRAPER_TIMEOUT               default 15   (seconds per HTTP request)
 
 Exit code: 0 if at least one source worked (or there were none failing),
@@ -108,7 +109,8 @@ class ScraperSettings:
     max_age_hours: float = 48.0
     max_items_per_source: int = 15
     max_new_items: int = 150
-    fetch_full_text: bool = True
+    fetch_full_text: bool = False
+    allow_source_images: bool = False
     timeout: float = 15.0
 
     @staticmethod
@@ -125,7 +127,8 @@ class ScraperSettings:
             max_age_hours=num("SCRAPER_MAX_AGE_HOURS", 48),
             max_items_per_source=max(1, int(num("SCRAPER_MAX_ITEMS_PER_SOURCE", 15))),
             max_new_items=max(1, int(num("SCRAPER_MAX_NEW_ITEMS", 150))),
-            fetch_full_text=(env.get("SCRAPER_FETCH_FULL_TEXT", "1") or "1").strip() not in ("0", "false", "no"),
+            fetch_full_text=(env.get("SCRAPER_FETCH_FULL_TEXT", "0") or "0").strip().lower() not in ("0", "false", "no"),
+            allow_source_images=(env.get("SCRAPER_ALLOW_SOURCE_IMAGES", "0") or "0").strip().lower() not in ("0", "false", "no"),
             timeout=max(3.0, num("SCRAPER_TIMEOUT", 15)),
         )
 
@@ -266,8 +269,10 @@ def parse_feed(xml_bytes: bytes, base_url: str = "") -> list[FeedRecord]:
                         image = image or url
         if not title or not link:
             continue
-        body = strip_html(content or "") if content and len(strip_html(content)) > len(strip_html(description or "")) \
-            else strip_html(description or "")
+        # RSS content:encoded can contain the publisher's full article.
+        # Keep only a short feed description as an internal lead; never ingest
+        # full syndicated article text by default.
+        body = strip_html(description or "")[:500]
         if not image and (content or description):
             match = re.search(r"<img[^>]+src=[\"']([^\"']+)", content or description or "", re.I)
             image = match.group(1) if match else None
@@ -473,7 +478,10 @@ def ingest(
                 src.duplicates += 1
                 continue
 
-            text, image = record.description, record.image_url
+            text = record.description
+            # RSS image URLs are references, not a reuse licence. Do not pass
+            # them into the editorial/media pipeline unless explicitly cleared.
+            image = record.image_url if settings.allow_source_images else None
             relevance = None
             if profile is not None:
                 # Cheap first pass on the feed text: drop blocked / other-sport
@@ -490,7 +498,8 @@ def ingest(
                 if len(page_text) > len(text or ""):
                     text = page_text
                     src.full_text += 1
-                image = image or og_image
+                if settings.allow_source_images:
+                    image = image or og_image
 
             if profile is not None:
                 relevance = score_relevance(profile, record.title, text or "")
