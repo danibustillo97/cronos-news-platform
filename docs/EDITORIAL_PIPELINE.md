@@ -74,7 +74,7 @@ python automation/migrate_legacy_news.py --apply  # ejecuta (idempotente, no bor
 | `SCRAPER_MAX_AGE_HOURS` | 48 | Descarta notas más viejas (0 = sin límite) |
 | `SCRAPER_MAX_ITEMS_PER_SOURCE` | 15 | Notas nuevas máximas por feed y pasada |
 | `SCRAPER_MAX_NEW_ITEMS` | 150 | Notas nuevas máximas por pasada |
-| `SCRAPER_FETCH_FULL_TEXT` | 1 | 0 = solo el resumen del feed |
+| `SCRAPER_FETCH_FULL_TEXT` | 0 | Solo activar con autorización contractual para extraer el artículo completo |\n| `SCRAPER_ALLOW_SOURCE_IMAGES` | 0 | Solo activar cuando exista licencia para reutilizar esas imágenes |
 | `ANTHROPIC_MODEL` | el del adaptador | Modelo para redactar |
 
 ### 3. Vercel (backend)
@@ -83,7 +83,7 @@ python automation/migrate_legacy_news.py --apply  # ejecuta (idempotente, no bor
 ## Comportamiento ante fallos
 
 - Un feed caído **no** pone el run en rojo (queda como `::warning::`); solo falla si fallan **todos**.
-- Si no se puede leer la página de la nota, se usa el texto del feed.
+- Por defecto solo se conserva el título, la URL y un resumen breve del feed como pista interna; no se copia el cuerpo completo ni se reutilizan imágenes del medio.\n- `SCRAPER_FETCH_FULL_TEXT=1` y `SCRAPER_ALLOW_SOURCE_IMAGES=1` requieren una autorización verificable para cada fuente y uso.
 - Un artículo que falla no detiene a los demás; si el proveedor no está disponible, la pasada se detiene.
 - Job de artículo en `RUNNING` > 15 min → `FAILED` con mensaje claro (no se re-cobra en silencio).
 - El repo es público y sus logs también: los workers solo imprimen conteos y dominios.
