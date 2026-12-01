@@ -21,7 +21,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   }))
 
   // Static URLs omit lastModified: generating a sitemap is not a page update.
-  // Article URLs below use real database timestamps only.
+  // Do not list /cookies while it intentionally carries noindex.
   const staticUrls: MetadataRoute.Sitemap = [
     { url: baseUrl, changeFrequency: 'hourly', priority: 1 },
     { url: `${baseUrl}/deportes`, changeFrequency: 'hourly', priority: 0.9 },
@@ -33,8 +33,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${baseUrl}/jugadores`, changeFrequency: 'weekly', priority: 0.6 },
     { url: `${baseUrl}/privacy`, changeFrequency: 'yearly', priority: 0.3 },
     { url: `${baseUrl}/terms`, changeFrequency: 'yearly', priority: 0.3 },
-    { url: `${baseUrl}/cookies`, changeFrequency: 'yearly', priority: 0.3 },
     { url: `${baseUrl}/about`, changeFrequency: 'monthly', priority: 0.4 },
+    { url: `${baseUrl}/equipo/danilo-bustillo`, changeFrequency: 'monthly', priority: 0.4 },
     { url: `${baseUrl}/corrections`, changeFrequency: 'monthly', priority: 0.4 },
   ]
 
