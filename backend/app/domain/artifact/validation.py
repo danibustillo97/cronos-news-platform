@@ -31,9 +31,10 @@ quality/style recommendation, or something only a human (or further real
 investigation) can resolve without it being a hard requirement:
   - title/seo_title too long, seo_description out of range -- soft SEO
     style guidelines (Google truncates, it doesn't reject).
-  - a claim marked UNVERIFIED -- a real editorial judgment call (accept as
-    written, edit, or resolve with AI/research -- see ProposeClaimResolution);
-    never something that by itself proves the article false or unpublishable.
+  - a claim marked UNVERIFIED and not explicitly reviewed by a human editor.
+    The editor may verify it, reclassify it with evidence, or deliberately
+    retain it as an attributed/unconfirmed report. Until that review is
+    recorded, it must not pass the publication gate.
 A claim labeled SOURCE_AVAILABILITY_CLAIM (section 2) is neither -- it is
 already an accurate statement about what the sources do/don't say, so it
 is excluded from the "evidence" check entirely rather than downgraded to
@@ -264,7 +265,7 @@ def validate_artifact(artifact: Artifact, valid_category_names: set[str] | None 
     if unverified:
         issues.append(ValidationIssue(
             "evidence", f"{len(unverified)} claim(s) marked UNVERIFIED -- needs editorial review before publishing",
-            _WARNING,
+            _BLOCKING,
         ))
     if not artifact.claims:
         issues.append(ValidationIssue("evidence", "no claims recorded -- nothing to trace back to sources", provenance_severity))
