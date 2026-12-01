@@ -91,6 +91,7 @@ export default async function Page({ params }: PageProps) {
     dateModified,
     // The newsroom is an Organization, not a fictitious Person. Named authors remain Persons.
     author: authorEntity,
+    citation: news.source_url ? [news.source_url] : undefined,
     publisher: {
       '@type': 'NewsMediaOrganization',
       '@id': 'https://www.nexusnews.info/#organization',
