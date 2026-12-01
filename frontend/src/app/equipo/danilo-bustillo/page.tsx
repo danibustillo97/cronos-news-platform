@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
+import { jsonLdScript } from '@/lib/jsonLd'
 
 export const metadata: Metadata = {
   title: 'Danilo Bustillo, fundador y director editorial',
@@ -8,8 +9,26 @@ export const metadata: Metadata = {
 }
 
 export default function DaniloBustilloPage() {
+  const profileJsonLd = {
+    '@context': 'https://schema.org',
+    '@type': 'ProfilePage',
+    mainEntity: {
+      '@type': 'Person',
+      name: 'Danilo Bustillo',
+      jobTitle: 'Fundador y director editorial',
+      worksFor: {
+        '@type': 'NewsMediaOrganization',
+        '@id': 'https://www.nexusnews.info/#organization',
+        name: 'NEXUS News',
+      },
+      url: 'https://www.nexusnews.info/equipo/danilo-bustillo',
+    },
+  }
+
   return (
-    <main className="mx-auto max-w-3xl px-6 py-16 text-neutral-200 sm:py-20">
+    <>
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdScript(profileJsonLd) }} />
+      <main className="mx-auto max-w-3xl px-6 py-16 text-neutral-200 sm:py-20">
       <p className="mb-3 text-[11px] font-black uppercase tracking-[0.18em] text-[#FACC15]">NEXUS / Equipo editorial</p>
       <h1 className="mb-3 text-3xl font-black tracking-tight text-white sm:text-4xl">Danilo Bustillo</h1>
       <p className="text-lg font-semibold text-[#FACC15]">Fundador y director editorial de NEXUS News</p>
@@ -47,6 +66,7 @@ export default function DaniloBustilloPage() {
         <Link href="/corrections" className="text-[#FACC15] hover:underline">Política de correcciones</Link>
         <Link href="/privacy" className="text-[#FACC15] hover:underline">Privacidad y contacto</Link>
       </nav>
-    </main>
+      </main>
+    </>
   )
 }
