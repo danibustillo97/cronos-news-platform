@@ -269,8 +269,10 @@ def parse_feed(xml_bytes: bytes, base_url: str = "") -> list[FeedRecord]:
                         image = image or url
         if not title or not link:
             continue
-        body = strip_html(content or "") if content and len(strip_html(content)) > len(strip_html(description or "")) \
-            else strip_html(description or "")
+        # RSS content:encoded can contain the publisher's full article.
+        # Keep only a short feed description as an internal lead; never ingest
+        # full syndicated article text by default.
+        body = strip_html(description or "")[:500]
         if not image and (content or description):
             match = re.search(r"<img[^>]+src=[\"']([^\"']+)", content or description or "", re.I)
             image = match.group(1) if match else None
