@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import {
-  describeVisual, flow, listSpecs, parseVisual, renderVisual, shares, validateVisuals, visualFromSource, visualSource, TeamDirectory, validateTeamEntities, validateCompetitionEntities, playerNamesInVisual,
+  describeVisual, flow, listSpecs, parseVisual, renderVisual, shares, validateVisuals, visualFromSource, visualSource, validateTeamEntities, validateCompetitionEntities, playerNamesInVisual,
 } from "./index";
 import { enhanceVisuals } from "./interact";
+import { TeamDirectory } from "./teams";
 import { extractFromText, readStory, suggestVisuals } from "./intel";
 
 const fence = (kind: string, title: string, rows: string[]) => visualSource(parseVisual(kind, title, rows)!);
