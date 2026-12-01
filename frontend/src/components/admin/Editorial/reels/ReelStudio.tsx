@@ -27,7 +27,7 @@ import { buildPlan, planSrt, playersIn, BRAND, type ReelMode, type ReelStory, ty
 import { readStory, type StoryContext } from "@/lib/visual-engine/intel";
 import { plainText } from "../blocks/blockModel";
 import { findPlayer } from "@/lib/visual-engine/players";
-import { fichaParts, visualFromSource, validateVisual, isBlockingVisualIssue, validateTeamEntities, validateCompetitionEntities, playerNamesInVisual, exactEntityName, type CompetitionRef } from "@/lib/visual-engine";
+import { fichaParts, visualFromSource, validateVisual, isBlockingVisualIssue, validateTeamEntities, validateCompetitionEntities, playerNamesInVisual, exactEntityName, duelProfile, type CompetitionRef } from "@/lib/visual-engine";
 import { apiUrl } from "@/studio/lab/api-client";
 import { drawFrame, H, hasNativeChart, planImages, W } from "./draw";
 import { DEFAULT_VOICE, FALLBACK_VOICES, ImageAssets, listVoices, loadAssets, narrate, type MixOptions, type VoiceOption } from "./media";
@@ -237,10 +237,25 @@ export default function ReelStudio({ initial, fromAi, images, charts, story, art
           ...(directory ? validateTeamEntities(visual, directory) : []),
           ...(competitionResponse ? validateCompetitionEntities(visual, competitionResponse) : []),
         ].map((issue) => ({ level: issue.level, text: "Escena " + (index + 1) + ": " + issue.message }));
-        for (const name of playerNamesInVisual(visual)) {
+        const playerNames = playerNamesInVisual(visual);
+        const declaredClubs = visual.kind === "ficha"
+          ? [fichaParts(visual).club]
+          : visual.kind === "comparativa" ? (duelProfile(visual)?.map((side) => side.club) ?? []) : [];
+        playerNames.forEach((name, sideIndex) => {
           const player = playerMap.get(name);
-          if (!player) issues.push({ level: "warn", text: "Escena " + (index + 1) + ": «" + name + "» no tuvo una coincidencia exacta en el directorio de jugadores. Verifica identidad y escritura; no se sustituirá por un homónimo." });
-        }
+          if (!player) {
+            issues.push({ level: "warn", text: "Escena " + (index + 1) + ": «" + name + "» no tuvo una coincidencia exacta en el directorio de jugadores. Verifica identidad y escritura; no se sustituirá por un homónimo." });
+            return;
+          }
+          const declared = declaredClubs[sideIndex];
+          if (declared && player.team && directory) {
+            const expectedTeam = directory.match(declared);
+            const resolvedTeam = directory.match(player.team);
+            if (expectedTeam && resolvedTeam && expectedTeam.id !== resolvedTeam.id) {
+              issues.push({ level: "warn", text: "Escena " + (index + 1) + ": el club declarado para " + name + " («" + declared + "») difiere del club que devuelve el directorio de jugadores («" + player.team + "»). Comprueba la temporada y la fecha del dato." });
+            }
+          }
+        });
         if (issues.length) next[index] = issues;
       }
       setEntityDirectoryChecks(next);
