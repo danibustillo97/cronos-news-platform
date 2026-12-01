@@ -28,7 +28,7 @@ export function validateVisuals(sources: string[]): VisualIssue[] {
     if (!v) { issues.push({ index, label: "Gráfico", level: "error", message: "No se puede leer: revisa el formato de las filas." }); return; }
     const label = `${getSpec(v.kind).label}${v.title ? ` · ${v.title}` : ""}`;
     for (const message of validateVisual(v)) {
-      issues.push({ index, label, level: v.kind === "campo" && !v.source ? "error" : "aviso", message });
+      issues.push({ index, label, level: v.kind === "campo" && !v.source || /repite los nombres de los equipos como valores/i.test(message) ? "error" : "aviso", message });
     }
   });
   // A flow and a scoreboard of the same match must agree.
