@@ -51,6 +51,17 @@ describe("reel plan", () => {
     );
   });
 
+  it("marks an unreadable chart as pending correction instead of narrating its slide text", () => {
+    const plan = buildPlan({
+      slides: [{ text: "Colombia venció a Japón.", chart: ":::grafico-inexistente\\nColombia | Japón\\n:::" }],
+      photos: [],
+    });
+    expect(plan.scenes[0].visual).toBeNull();
+    expect(plan.scenes[0].narration).toBe(
+      "Gráfico pendiente de corregir. Revisa sus datos antes de generar la narración."
+    );
+  });
+
   it("groups voice words into short subtitle phrases and exports .srt", () => {
     const words = "uno dos tres cuatro cinco seis siete".split(" ").map((w, i) => ({ t: i * 0.3, d: 0.25, w }));
     expect(phrases(words).map((p) => p.length)).toEqual([6, 1]);
