@@ -31,6 +31,15 @@ describe("reel plan", () => {
     expect(n).toMatch(/2/);
   });
 
+  it("replaces duplicated team-name narration with an editorial correction warning", () => {
+    const malformed = visualFromSource(
+      ":::comparativa Colombia vs Japón\\nPartido anterior | Colombia | Japón\\nFuente: datos oficiales\\n:::"
+    )!;
+    expect(chartNarration(malformed)).toBe(
+      "Comparación pendiente de corregir. Revisa los valores de cada equipo antes de exportar el reel."
+    );
+  });
+
   it("groups voice words into short subtitle phrases and exports .srt", () => {
     const words = "uno dos tres cuatro cinco seis siete".split(" ").map((w, i) => ({ t: i * 0.3, d: 0.25, w }));
     expect(phrases(words).map((p) => p.length)).toEqual([6, 1]);
