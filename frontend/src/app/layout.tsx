@@ -42,58 +42,60 @@ export const viewport: Viewport = {
 export async function generateMetadata(): Promise<Metadata> {
   const seo = await getSeoSettings()
   return {
-  metadataBase: new URL('https://www.nexusnews.info'),
-  // Canonical URLs belong to their route. A root-level '/' canonical is inherited
-  // by child routes in Next.js and incorrectly tells Google every route is the homepage.
-  title: {
-    default: seo.title,
-    template: '%s | Nexus News'
-  },
-  description: seo.description,
-  keywords: seo.keywords,
-  authors: [{ name: 'Nexus News Team' }],
-  creator: 'Nexus News',
-  publisher: 'Nexus News',
-  openGraph: {
-    type: 'website',
-    locale: 'es_CO',
-    url: 'https://www.nexusnews.info',
-    title: seo.title,
+    metadataBase: new URL('https://www.nexusnews.info'),
+    // Canonical URLs belong to their route. A root-level '/' canonical is inherited
+    // by child routes in Next.js and incorrectly tells Google every route is the homepage.
+    title: {
+      default: seo.title,
+      template: '%s | Nexus News'
+    },
     description: seo.description,
-    siteName: 'Nexus News',
-    images: [
-      {
-        url: '/opengraph-image',
-        width: 1200,
-        height: 630,
-        alt: 'NEXUS News: fútbol con contexto, datos y debate',
-      },
-    ],
-  },
-  twitter: {
-    card: 'summary_large_image',
-    title: 'Nexus News | Noticias Deportivas',
-    description: seo.description,
-    images: ['/opengraph-image'],
-  },
-  applicationName: 'NEXUS News',
-  appleWebApp: { capable: true, title: 'NEXUS News', statusBarStyle: 'black-translucent' },
-  icons: {
-    icon: [{ url: '/favicon.svg', type: 'image/svg+xml' }],
-    apple: [{ url: '/apple-icon.png', sizes: '180x180', type: 'image/png' }],
-  },
-  formatDetection: { telephone: false },
-  robots: {
-    index: true,
-    follow: true,
-    googleBot: {
+    keywords: seo.keywords,
+    authors: [{ name: 'Nexus News Team' }],
+    creator: 'Nexus News',
+    publisher: 'Nexus News',
+    openGraph: {
+      type: 'website',
+      locale: 'es_CO',
+      url: 'https://www.nexusnews.info',
+      title: seo.title,
+      description: seo.description,
+      siteName: 'Nexus News',
+      images: [
+        {
+          url: '/opengraph-image',
+          width: 1200,
+          height: 630,
+          alt: 'NEXUS News: fútbol con contexto, datos y debate',
+        },
+      ],
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title: 'Nexus News | Noticias Deportivas',
+      description: seo.description,
+      images: ['/opengraph-image'],
+    },
+    applicationName: 'NEXUS News',
+    appleWebApp: { capable: true, title: 'NEXUS News', statusBarStyle: 'black-translucent' },
+    icons: {
+      icon: [{ url: '/favicon.svg', type: 'image/svg+xml' }],
+      // Use the existing NEXUS-branded 180px Apple touch icon. The previous
+      // /apple-icon.png path did not match an asset in public/.
+      apple: [{ url: '/apple-touch-icon.png', sizes: '180x180', type: 'image/png' }],
+    },
+    formatDetection: { telephone: false },
+    robots: {
       index: true,
       follow: true,
-      'max-video-preview': -1,
-      'max-image-preview': 'large',
-      'max-snippet': -1,
+      googleBot: {
+        index: true,
+        follow: true,
+        'max-video-preview': -1,
+        'max-image-preview': 'large',
+        'max-snippet': -1,
+      },
     },
-  },
   }
 }
 
