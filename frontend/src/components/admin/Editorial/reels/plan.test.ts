@@ -53,7 +53,7 @@ describe("reel plan", () => {
 
   it("marks an unreadable chart as pending correction instead of narrating its slide text", () => {
     const plan = buildPlan({
-      slides: [{ text: "Colombia venció a Japón.", chart: ":::grafico-inexistente\\nColombia | Japón\\n:::" }],
+      slides: [{ text: "Colombia venció a Japón.", chart: ":::grafico-inexistente\nColombia | Japón\n:::" }],
       photos: [],
     });
     expect(plan.scenes[0].visual).toBeNull();
