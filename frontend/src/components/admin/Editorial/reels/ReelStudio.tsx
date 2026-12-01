@@ -211,8 +211,10 @@ export default function ReelStudio({ initial, fromAi, images, charts, story, art
 
   const plan = useMemo(() => buildPlan({ slides, photos, chip, teams: reelTeams, palette: reelPalette, sponsor: activeSponsor, voices: voiceOn ? voices : [], target, crestFor, faces, story: reelStory }), [slides, photos, chip, reelTeams, reelPalette, activeSponsor, voices, voiceOn, target, crestFor, faces, reelStory]);
   const entitySourceKey = plan.scenes.map((scene) => scene.chartSource ?? "").join("|");
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => {
     let alive = true;
+    setEntityDirectoryChecks({});
     const scenes = plan.scenes.map((scene, index) => ({ scene, index })).filter(({ scene }) => !!scene.visual);
     if (!scenes.length) { setEntityDirectoryChecks({}); return () => { alive = false; }; }
     void (async () => {
