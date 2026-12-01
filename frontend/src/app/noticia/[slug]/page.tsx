@@ -74,6 +74,10 @@ export default async function Page({ params }: PageProps) {
   // de published_at -- nunca se "refresca" una fecha artificialmente
   // (sección 12 del pedido).
   const dateModified = news.updated_at && news.updated_at !== news.published_at ? news.updated_at : news.published_at;
+  const authorName = publicAuthorName(news.author);
+  const authorEntity = authorName === 'Nexus News'
+    ? { '@type': 'Organization', name: authorName, url: 'https://www.nexusnews.info/about' }
+    : { '@type': 'Person', name: authorName };
 
   const jsonLd: Record<string, unknown> = {
     '@context': 'https://schema.org',
@@ -85,7 +89,8 @@ export default async function Page({ params }: PageProps) {
     image: news.image_url ? [{ '@type': 'ImageObject', url: news.image_url, caption: news.title }] : undefined,
     datePublished: news.published_at,
     dateModified,
-    author: { '@type': 'Person', name: publicAuthorName(news.author) },
+    // The newsroom is an Organization, not a fictitious Person. Named authors remain Persons.
+    author: authorEntity,
     publisher: {
       '@type': 'NewsMediaOrganization',
       '@id': 'https://www.nexusnews.info/#organization',
