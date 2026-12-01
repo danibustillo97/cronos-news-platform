@@ -104,6 +104,19 @@ function barrasInsight(v: Visual): string | null {
   return `${a.label} le saca ${fmt(gap)} a ${b.label}${rel}.${above}`;
 }
 
+function comparativaChecks(v: Visual): string[] {
+  const [a, b] = sides(v.title);
+  const same = (x: string, y: string) => fold(x.trim()) === fold(y.trim());
+  const invalid = v.rows.find(([label, valueA, valueB]) => {
+    if (PROFILE_ROW.test(fold(label.trim()))) return false;
+    // A team-vs-team comparison must contain metrics, not repeat the team
+    // names as if they were values (e.g. "Partido anterior | Colombia | Japón").
+    return same(valueA ?? "", a) && same(valueB ?? "", b);
+  });
+  if (!invalid) return [];
+  return [`La fila «${invalid[0]}» repite los nombres de los equipos como valores. En un cara a cara de equipos usa cifras comparables; para un precedente con marcador, utiliza :::historial o :::marcador.`];
+}
+
 function comparativaInsight(v: Visual): string | null {
   const [a, b] = sides(v.title);
   const rows = compareRows(v).filter((r) => !GAMES_ROW.test(fold(r.label.trim())));
@@ -256,7 +269,10 @@ registerVisual({
     return list(compareRows(v).slice(0, 3).map((r) => `${r.label}: ${a} ${r.a}, ${b} ${r.b}`));
   },
   insight: comparativaInsight,
-  checks: (v) => (/\s(vs\.?|versus|contra|frente a|-)\s/i.test(v.title) ? [] : ["El título debe nombrar los dos lados: «A vs B»."]),
+  checks: (v) => [
+    ...(/\s(vs\.?|versus|contra|frente a|-)\s/i.test(v.title) ? [] : ["El título debe nombrar los dos lados: «A vs B»."]),
+    ...comparativaChecks(v),
+  ],
 });
 
 registerVisual({

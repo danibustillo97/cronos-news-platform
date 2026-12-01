@@ -30,5 +30,9 @@ export { shares } from "./kinds/distribucion";
 export { xgRace, percentileRows, tierOf, probabilities, scatter, type XgRace, type XgShot, type Tier, type Probabilities, type Outcome, type Scatter, type ScatterPoint } from "./kinds/estadistica";
 export { itinerary, parseWhen, clock12, type ItineraryEvent } from "./kinds/itinerario";
 export { stadium, type StadiumFacts } from "./kinds/estadio";
-export { validateVisual, validateVisuals, type VisualIssue } from "./validate";
+export { validateVisual, validateVisuals, isBlockingVisualIssue, type VisualIssue } from "./validate";
 export { articleStyle, paragraphsOfHtml, SKIN_LABEL, type ArticleStyle, type Skin } from "./style";
+
+export { validateTeamEntities, validateCompetitionEntities, playerNamesInVisual, exactEntityName, type EntityIssue, type CompetitionRef } from "./entities";
+
+export { TeamDirectory, loadTeams, type Team, type TeamTone } from "./teams";

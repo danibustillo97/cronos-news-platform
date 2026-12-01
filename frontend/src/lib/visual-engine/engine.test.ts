@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import {
-  describeVisual, flow, listSpecs, parseVisual, renderVisual, shares, validateVisuals, visualFromSource, visualSource,
+  describeVisual, flow, listSpecs, parseVisual, renderVisual, shares, validateVisuals, visualFromSource, visualSource, validateTeamEntities, validateCompetitionEntities, playerNamesInVisual,
 } from "./index";
 import { enhanceVisuals } from "./interact";
+import { TeamDirectory } from "./teams";
 import { extractFromText, readStory, suggestVisuals } from "./intel";
 
 const fence = (kind: string, title: string, rows: string[]) => visualSource(parseVisual(kind, title, rows)!);
@@ -41,6 +42,148 @@ describe("provenance", () => {
     ]);
     expect(issues.some((i) => /procedencia/.test(i.message))).toBe(true);
     expect(issues.find((i) => i.level === "error")?.message).toMatch(/1–1.*2–1/);
+  });
+});
+
+describe("team comparison quality", () => {
+  it("rejects team names repeated as values in a comparison instead of real metrics", () => {
+    const source = fence("comparativa", "Colombia vs Japón", [
+      "Partido anterior | Colombia | Japón",
+      "Fuente: datos oficiales",
+    ]);
+    const issues = validateVisuals([source]);
+    expect(issues).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        level: "error",
+        message: expect.stringContaining("repite los nombres de los equipos como valores"),
+      }),
+    ]));
+  });
+
+  it("keeps valid numeric team comparisons publishable", () => {
+    const source = fence("comparativa", "Colombia vs Japón", [
+      "Goles | 12 | 9",
+      "Victorias | 4 | 3",
+      "Fuente: datos oficiales",
+    ]);
+    expect(validateVisuals([source]).filter((issue) => issue.level === "error")).toHaveLength(0);
+  });
+});
+
+describe("semantic quality gate", () => {
+  it("blocks a scoreboard that assigns both sides to the same team", () => {
+    const issues = validateVisuals([
+      fence("marcador", "Colombia vs Japón", [
+        "Colombia | 1",
+        "Colombia | 2",
+        "Oficial: Federación",
+      ]),
+    ]);
+    expect(issues).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        level: "error",
+        message: expect.stringContaining("mismo equipo"),
+      }),
+    ]));
+  });
+
+  it("blocks a goal event attributed to a team outside the match", () => {
+    const issues = validateVisuals([
+      fence("flujo", "Colombia vs Japón", [
+        "54' | Egipto | Gol de Daniel Tamer",
+        "Fuente: acta del partido",
+      ]),
+    ]);
+    expect(issues).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        level: "error",
+        message: expect.stringContaining("no coincide con el título"),
+      }),
+    ]));
+  });
+
+  it("does not compare the score of a different match against a match flow", () => {
+    const issues = validateVisuals([
+      fence("marcador", "Colombia vs Japón", ["Colombia | 2", "Japón | 1", "Oficial: Federación"]),
+      fence("flujo", "Egipto vs Colombia", ["54' | Egipto | Gol de Daniel Tamer", "Fuente: acta del partido"]),
+    ]);
+    expect(issues.some((issue) => /Los goles listados dan/.test(issue.message))).toBe(false);
+  });
+
+  it("retains and blocks malformed head-to-head scores instead of silently dropping them", () => {
+    const source = fence("historial", "Colombia vs Japón", [
+      "01/12/2026 | Colombia | Amistoso",
+      "Fuente: archivo de resultados",
+    ]);
+    const issues = validateVisuals([source]);
+    expect(issues).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        level: "error",
+        message: expect.stringContaining("marcador con formato inválido"),
+      }),
+    ]));
+  });
+
+  it("accepts valid xG boundary values of 0 and 1", () => {
+    const source = fence("xg", "Colombia vs Japón", [
+      "12' | Colombia | 0",
+      "27' | Japón | 1",
+      "Fuente: proveedor de datos",
+    ]);
+    expect(validateVisuals([source]).some((issue) => /xG fuera de 0–1/.test(issue.message))).toBe(false);
+  });
+});
+
+describe("sports entity resolution", () => {
+  const directory = new TeamDirectory([
+    { id: "1", name: "Colombia", short: "Colombia", abbr: "COL", location: "Colombia", logo: "", logoDark: "", color: null, alt: null, league: "fifa.world" },
+    { id: "2", name: "Japan", short: "Japan", abbr: "JPN", location: "Japan", logo: "", logoDark: "", color: null, alt: null, league: "fifa.world" },
+    { id: "3", name: "Egypt", short: "Egypt", abbr: "EGY", location: "Egypt", logo: "", logoDark: "", color: null, alt: null, league: "fifa.world" },
+    { id: "4", name: "Atlético Junior", short: "Junior", abbr: "JUN", location: "Barranquilla", logo: "", logoDark: "", color: null, alt: null, league: "col.1" },
+  ]);
+
+  it("resolves club and national-team identities and catches a wrong scoreboard side", () => {
+    const visual = parseVisual("marcador", "Colombia vs Japón", [
+      "Egypt | 2",
+      "Japan | 1",
+      "Oficial: Federación",
+    ])!;
+    expect(validateTeamEntities(visual, directory)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ level: "error", message: expect.stringContaining("no corresponde al lado local") }),
+    ]));
+  });
+
+  it("flags a goal attributed to a third national team using official IDs", () => {
+    const visual = parseVisual("flujo", "Colombia vs Japón", [
+      "54' | Egipto | Gol de jugador",
+      "Fuente: acta oficial",
+    ])!;
+    expect(validateTeamEntities(visual, directory)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ level: "error", message: expect.stringContaining("no es ninguno de los dos equipos") }),
+    ]));
+  });
+
+  it("recognizes player names only in player-profile visual kinds", () => {
+    const ficha = parseVisual("ficha", "Luis Díaz", ["Club | Bayern Munich", "Goles | 5", "Fuente: proveedor"])!;
+    expect(playerNamesInVisual(ficha)).toEqual(["Luis Díaz"]);
+  });
+
+  it("checks competition names against the reference list without silently accepting unknown labels", () => {
+    const visual = parseVisual("historial", "Junior vs Colombia", [
+      "01/12/2026 | 2-1 | Champions League",
+      "Fuente: archivo",
+    ])!;
+    const issues = validateCompetitionEntities(visual, [
+      { id: "uefa.champions", name: "Champions League", aliases: ["UEFA Champions League"] },
+    ]);
+    expect(issues).toHaveLength(0);
+    const unknown = parseVisual("historial", "Junior vs Colombia", [
+      "01/12/2026 | 2-1 | Torneo inventado",
+      "Fuente: archivo",
+    ])!;
+    expect(validateCompetitionEntities(unknown, [{ id: "uefa.champions", name: "Champions League" }])).toEqual(
+      expect.arrayContaining([expect.objectContaining({ level: "warn" })]),
+    );
   });
 });
 

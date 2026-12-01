@@ -29,7 +29,7 @@ registerVisual({
   exampleTitle: "Equipo A vs Equipo B", example: [["Fecha", "2-1", "Liga"], ["Fecha", "0-0", "Copa"], ["Fecha", "1-3", "Liga"]],
   rule: "El marcador siempre desde el lado del primer equipo del título (A-B), del más reciente al más antiguo. El balance lo calcula NEXUS",
   needsSides: true,
-  normalize: (rows) => rows.filter((r) => /\d+\s*[-–:]\s*\d+/.test(r[1] ?? "")),
+  normalize: (rows) => rows.length ? rows : null, // Keep malformed rows for the semantic quality gate.
   render: (v) => {
     const h = h2h(v);
     const n = h.matches.length || 1;

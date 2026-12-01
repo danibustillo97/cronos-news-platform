@@ -208,6 +208,32 @@ def _table_rows(entries: list[dict]) -> list[dict]:
 @router.get("/standings/leagues")
 def list_standings_leagues() -> list[dict]:
     return [{"id": l, "name": LEAGUE_NAMES.get(l, l)} for l in _STANDINGS_TABS]
+_COMPETITION_DIRECTORY = [
+    {"id": "col.1", "name": "Liga BetPlay", "aliases": ["Primera A", "Liga Colombiana"]},
+    {"id": "col.cup", "name": "Copa Colombia", "aliases": ["Copa BetPlay"]},
+    {"id": "eng.1", "name": "Premier League", "aliases": ["English Premier League"]},
+    {"id": "esp.1", "name": "LaLiga", "aliases": ["La Liga", "Spanish LALIGA"]},
+    {"id": "ita.1", "name": "Serie A", "aliases": ["Italian Serie A"]},
+    {"id": "ger.1", "name": "Bundesliga", "aliases": ["German Bundesliga"]},
+    {"id": "fra.1", "name": "Ligue 1", "aliases": ["French Ligue 1"]},
+    {"id": "uefa.champions", "name": "Champions League", "aliases": ["UEFA Champions League", "Liga de Campeones"]},
+    {"id": "uefa.europa", "name": "Europa League", "aliases": ["UEFA Europa League"]},
+    {"id": "uefa.conference", "name": "Conference League", "aliases": ["UEFA Conference League"]},
+    {"id": "conmebol.libertadores", "name": "Copa Libertadores", "aliases": ["CONMEBOL Libertadores", "Libertadores"]},
+    {"id": "conmebol.sudamericana", "name": "Copa Sudamericana", "aliases": ["CONMEBOL Sudamericana", "Sudamericana"]},
+    {"id": "fifa.world", "name": "Mundial", "aliases": ["FIFA World Cup", "Copa Mundial"]},
+    {"id": "fifa.worldq.conmebol", "name": "Eliminatorias sudamericanas", "aliases": ["FIFA World Cup Qualifying - CONMEBOL", "Eliminatorias CONMEBOL"]},
+    {"id": "conmebol.copaamerica", "name": "Copa América", "aliases": ["Copa America"]},
+    {"id": "fifa.clubworld", "name": "Mundial de Clubes", "aliases": ["FIFA Club World Cup"]},
+    {"id": "friendly", "name": "Amistoso", "aliases": ["International Friendly", "Club Friendly", "Amistoso internacional", "Amistoso de clubes"]},
+]
+
+
+@router.get("/competitions")
+def list_competitions() -> list[dict]:
+    """Reference names and aliases for editorial competition-entity checks."""
+    return _COMPETITION_DIRECTORY
+
 
 
 # ── Team directory: crest + official colours ───────────────────────────────

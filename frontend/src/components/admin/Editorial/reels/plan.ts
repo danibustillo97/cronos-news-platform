@@ -7,7 +7,7 @@
 // Timing follows the narration: when a scene has an AI voice clip it lasts as
 // long as the voice needs (+ a breath); otherwise it lasts long enough to read.
 
-import { describeVisual, fold, insightOf, visualFromSource, getSpec, type Visual } from "@/lib/visual-engine";
+import { describeVisual, fold, insightOf, validateVisual, isBlockingVisualIssue, visualFromSource, getSpec, type Visual } from "@/lib/visual-engine";
 import type { ReelSlide } from "../blocks/markdown";
 import { insetsFor, type Insets, type Target } from "./platforms";
 
@@ -111,6 +111,8 @@ export function readSeconds(text: string): number {
  * Short on purpose — the picture carries the numbers; the voice says why they matter.
  */
 export function chartNarration(v: Visual): string {
+  const blockingIssue = validateVisual(v).find(isBlockingVisualIssue);
+  if (blockingIssue) return "Comparación pendiente de corregir. Revisa los valores de cada equipo antes de exportar el reel.";
   const spec = getSpec(v.kind);
   const lead = (v.title && !spec.titleInBody ? v.title : spec.label).replace(/[.:;,\s]+$/, "");
   const reading = insightOf(v) ?? describeVisual(v).split(/(?<=[.!?])\s+/)[0] ?? "";
@@ -161,7 +163,10 @@ export function buildPlan(input: PlanInput): ReelPlan {
     const visual = slide.chart ? visualFromSource(slide.chart) : null;
     const text = clean(slide.text);
     // A chart scene says the script's own line for it ("GRÁFICO 2: …") or a short reading of it.
-    const narration = type === "chart" ? (text || (visual ? chartNarration(visual) : "")) : text;
+    const blockingIssue = slide.chart && !visual ? "No se puede interpretar el gráfico: revisa el bloque y sus filas." : visual ? validateVisual(visual).find(isBlockingVisualIssue) : undefined;
+    const narration = type === "chart"
+      ? blockingIssue ? "Gráfico pendiente de corregir. Revisa sus datos antes de generar la narración." : (text || (visual ? chartNarration(visual) : ""))
+      : text;
     const voice = input.voices?.[i] ?? null;
     const photo = type === "chart" ? null
       : slide.image !== undefined ? (slide.image || null)

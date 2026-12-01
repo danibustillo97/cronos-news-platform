@@ -31,6 +31,37 @@ describe("reel plan", () => {
     expect(n).toMatch(/2/);
   });
 
+  it("replaces duplicated team-name narration with an editorial correction warning", () => {
+    const malformed = visualFromSource(
+      ":::comparativa Colombia vs Japón\nPartido anterior | Colombia | Japón\nFuente: datos oficiales\n:::"
+    )!;
+    expect(chartNarration(malformed)).toBe(
+      "Comparación pendiente de corregir. Revisa los valores de cada equipo antes de exportar el reel."
+    );
+  });
+
+  it("does not let custom slide copy bypass a blocking chart validation", () => {
+    const malformed = ":::comparativa Colombia vs Japón\nPartido anterior | Colombia | Japón\nFuente: datos oficiales\n:::";
+    const plan = buildPlan({
+      slides: [{ text: "Partido anterior: Colombia Colombia, Japón Japón.", chart: malformed }],
+      photos: [],
+    });
+    expect(plan.scenes[0].narration).toBe(
+      "Gráfico pendiente de corregir. Revisa sus datos antes de generar la narración."
+    );
+  });
+
+  it("marks an unreadable chart as pending correction instead of narrating its slide text", () => {
+    const plan = buildPlan({
+      slides: [{ text: "Colombia venció a Japón.", chart: ":::grafico-inexistente\nColombia | Japón\n:::" }],
+      photos: [],
+    });
+    expect(plan.scenes[0].visual).toBeNull();
+    expect(plan.scenes[0].narration).toBe(
+      "Gráfico pendiente de corregir. Revisa sus datos antes de generar la narración."
+    );
+  });
+
   it("groups voice words into short subtitle phrases and exports .srt", () => {
     const words = "uno dos tres cuatro cinco seis siete".split(" ").map((w, i) => ({ t: i * 0.3, d: 0.25, w }));
     expect(phrases(words).map((p) => p.length)).toEqual([6, 1]);
