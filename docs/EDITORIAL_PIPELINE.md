@@ -34,7 +34,7 @@ Para encender el modo automático el backend verifica que `ANTHROPIC_API_KEY` fu
 scraper.yml (cada 10 min)
   1. automation/scraper.py ─────────► discovery_items (DISCOVERED)
        RSS/Atom → URL normalizada → dedupe → filtro de antigüedad
-       → texto completo de la nota + og:image → categoría → scores
+       → título + resumen breve del feed → categoría → scores\n       (sin copiar el cuerpo completo ni reutilizar imágenes de terceros por defecto)
   2. automation/run_editorial_autopilot.py
        apagado  → no hace nada
        encendido→ mejores candidatas (frescas, completas, ≥ N caracteres, sin repetir historia)
