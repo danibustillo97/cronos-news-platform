@@ -1,6 +1,7 @@
 import { supabase } from '@/lib/supabaseClient'
 
-// Google News re-reads this often: new stories must appear within minutes.
+// Google News sitemaps should contain only articles first published in the
+// previous 48 hours. Keep CDN caching aligned with the route revalidation.
 export const revalidate = 300
 
 function xmlEscape(value: unknown): string {
@@ -59,7 +60,7 @@ ${urls}
     status: 200,
     headers: {
       'Content-Type': 'application/xml; charset=utf-8',
-      'Cache-Control': 'public, s-maxage=1800, stale-while-revalidate=3600',
+      'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600',
     },
   })
 }
